@@ -1,0 +1,70 @@
+databases:
+  - name: sira-cauca-db
+    databaseName: asistencia
+    plan: free
+    region: oregon
+
+services:
+  - type: web
+    name: sira-cauca-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev && node ace build --ignore-ts-errors && cd build && npm install --omit=dev
+    startCommand: cd build && node ace.js db:preparar && node ace.js migration:run --force && node bin/server.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: LOG_LEVEL
+        value: info
+      - key: SESSION_DRIVER
+        value: cookie
+      - key: DB_CONNECTION
+        value: postgres
+      - key: DB_SSL
+        value: "true"
+      - key: APP_KEY
+        generateValue: true
+      - key: APP_URL
+        value: https://sira-cauca-api.onrender.com
+      - key: CORS_ORIGIN
+        value: https://sira-cauca.onrender.com
+      - key: DB_HOST
+        fromDatabase:
+          name: sira-cauca-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: sira-cauca-db
+          property: port
+      - key: DB_USER
+        fromDatabase:
+          name: sira-cauca-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: sira-cauca-db
+          property: password
+      - key: DB_DATABASE
+        fromDatabase:
+          name: sira-cauca-db
+          property: database
+      - key: ADMIN_REGIONAL
+        sync: false
+      - key: ADMIN_CENTRO
+        sync: false
+      - key: ADMIN_NOMBRES
+        sync: false
+      - key: ADMIN_APELLIDOS
+        sync: false
+      - key: ADMIN_DOCUMENTO
+        sync: false
+      - key: ADMIN_CORREO
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

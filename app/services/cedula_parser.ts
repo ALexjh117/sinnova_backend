@@ -1,0 +1,248 @@
+export type ParsedCedula = {
+  numeroDocumento: string
+  nombres: string | null
+  apellidos: string | null
+  sexo: string | null
+  fechaNacimiento: string | null
+}
+
+const DOCUMENT = /^\d{6,12}$/
+
+function identidad(
+  numeroDocumento: string,
+  nombres: string | null,
+  apellidos: string | null,
+  sexo: string | null = null,
+  fechaNacimiento: string | null = null
+): ParsedCedula {
+  return { numeroDocumento, nombres, apellidos, sexo, fechaNacimiento }
+}
+
+function namesFromTokens(tokens: string[]): Pick<ParsedCedula, 'nombres' | 'apellidos'> {
+  if (tokens.length >= 3) {
+    return {
+      apellidos: tokens.slice(0, 2).join(' '),
+      nombres: tokens.slice(2).join(' '),
+    }
+  }
+
+  if (tokens.length === 2) {
+    return { apellidos: tokens[0], nombres: tokens[1] }
+  }
+
+  if (tokens.length === 1) {
+    return { apellidos: tokens[0], nombres: null }
+  }
+
+  return { apellidos: null, nombres: null }
+}
+
+function letterTokens(value: string) {
+  return value
+    .replace(/<+/g, ' ')
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(token))
+}
+
+function campo(raw: string, start: number, end: number) {
+  return raw
+    .slice(start, end)
+    .replace(/\0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function nombreLimpio(value: string) {
+  return value
+    .replace(/<+/g, ' ')
+    .replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function documentoLimpio(value: string) {
+  const numero = value.replace(/\D/g, '').replace(/^0+/, '')
+  return DOCUMENT.test(numero) ? numero : null
+}
+
+function fechaIso(anio: string, mes: string, dia: string) {
+  if (!/^\d{4}$/.test(anio) || !/^\d{2}$/.test(mes) || !/^\d{2}$/.test(dia)) return null
+  const year = Number(anio)
+  const month = Number(mes)
+  const day = Number(dia)
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null
+  return `${anio}-${mes}-${dia}`
+}
+
+function mejorNombre(raw: string) {
+  const regex = /([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)/g
+  let mejor: RegExpMatchArray | null = null
+  let puntaje = 0
+
+  for (const linea of raw.toUpperCase().replace(/[«‹]/g, '<').split(/\r?\n/)) {
+    for (const match of linea.matchAll(regex)) {
+      const letras = (match[1] + match[2]).replace(/</g, '').length
+      if (letras > puntaje) {
+        puntaje = letras
+        mejor = match
+      }
+    }
+  }
+
+  return puntaje >= 8 ? mejor : null
+}
+
+function fechaCorta(yymmdd: string) {
+  const anioCorto = Number(yymmdd.slice(0, 2))
+  const siglo = anioCorto > new Date().getFullYear() % 100 ? 1900 : 2000
+  return fechaIso(String(siglo + anioCorto), yymmdd.slice(2, 4), yymmdd.slice(4, 6))
+}
+
+function esColaPdf417(parte: string) {
+  return /^[MF](?:19|20)\d{6}/.test(parte)
+}
+
+function datosColaPdf417(parte: string) {
+  const sexo = parte[0] === 'M' || parte[0] === 'F' ? parte[0] : null
+  const fecha = parte.match(/(19|20)(\d{2})(\d{2})(\d{2})/)
+  return {
+    sexo,
+    fechaNacimiento: fecha ? fechaIso(`${fecha[1]}${fecha[2]}`, fecha[3], fecha[4]) : null,
+  }
+}
+
+/**
+ * PDF417 del reverso de la cédula amarilla. Con el relleno nulo completo, los
+ * campos van en posiciones fijas. Si el lector comprime esos nulos, quedan
+ * separados por un byte nulo y el número va pegado al primer apellido.
+ */
+function parsePdf417(raw: string): ParsedCedula | null {
+  const texto = raw.replaceAll('\uFFFD', '\0')
+  const mark = texto.indexOf('PubDSK_')
+  if (mark < 0) return null
+
+  if (texto.length >= mark + 136) {
+    const fijo = parsePdf417Fijo(texto, mark)
+    if (fijo) return fijo
+  }
+
+  return parsePdf417PorNulos(texto)
+}
+
+function parsePdf417Fijo(raw: string, mark: number): ParsedCedula | null {
+  const numero = documentoLimpio(campo(raw, mark + 24, mark + 34))
+  const apellido1 = nombreLimpio(campo(raw, mark + 34, mark + 56))
+  const apellido2 = nombreLimpio(campo(raw, mark + 57, mark + 80))
+  const nombre1 = nombreLimpio(campo(raw, mark + 80, mark + 103))
+  const nombre2 = nombreLimpio(campo(raw, mark + 103, mark + 126))
+  const sexo = campo(raw, mark + 127, mark + 128)
+  const nacimiento = fechaIso(
+    campo(raw, mark + 128, mark + 132),
+    campo(raw, mark + 132, mark + 134),
+    campo(raw, mark + 134, mark + 136)
+  )
+
+  if (!numero || !apellido1 || !nombre1) return null
+
+  return identidad(
+    numero,
+    [nombre1, nombre2].filter(Boolean).join(' '),
+    [apellido1, apellido2].filter(Boolean).join(' '),
+    sexo === 'M' || sexo === 'F' ? sexo : null,
+    nacimiento
+  )
+}
+
+function parsePdf417PorNulos(raw: string): ParsedCedula | null {
+  const partes = raw
+    .split(/\0+/)
+    .map((parte) => parte.trim())
+    .filter(Boolean)
+  const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte))
+  if (indice < 0) return null
+
+  const bloque = partes[indice]
+  const corte = bloque.search(/[A-Za-zÁÉÍÓÚÑ]/)
+  const numero = documentoLimpio(bloque.slice(0, corte))
+  const apellido1 = nombreLimpio(bloque.slice(corte))
+  const siguientes = partes.slice(indice + 1)
+  const colaIndice = siguientes.findIndex((parte) => esColaPdf417(parte))
+  const nombres = (colaIndice < 0 ? siguientes : siguientes.slice(0, colaIndice))
+    .map((parte) => nombreLimpio(parte))
+    .filter(Boolean)
+  if (!numero || !apellido1 || nombres.length === 0) return null
+
+  const cola = colaIndice < 0 ? '' : siguientes[colaIndice]
+  const { sexo, fechaNacimiento } = datosColaPdf417(cola)
+  const apellido2 = nombres.length > 1 ? nombres[0] : ''
+  const nombresPersona = (nombres.length > 1 ? nombres.slice(1) : nombres).join(' ')
+
+  return identidad(numero, nombresPersona, [apellido1, apellido2].filter(Boolean).join(' '), sexo, fechaNacimiento)
+}
+
+/**
+ * Tres líneas del reverso de la cédula nueva. El número de la cédula va en la
+ * segunda línea, después de COL. Los apellidos y los nombres van en la tercera.
+ */
+function parseMrz(raw: string): ParsedCedula | null {
+  const compact = raw
+    .toUpperCase()
+    .replace(/[«‹]/g, '<')
+    .replace(/[^A-Z0-9<]/g, '')
+
+  const datos = compact.match(/(\d{6})[0-9O]([MF<])(\d{6})[0-9O][A-Z0]{3}([0-9O<]{6,})/)
+  const nombresMatch = mejorNombre(raw)
+  if (!datos || !nombresMatch) return null
+
+  const cola = datos[4].replaceAll('O', '0')
+  const numero = documentoLimpio(cola.length >= 12 ? cola.slice(0, -1) : cola)
+  const apellidos = nombreLimpio(nombresMatch[1])
+  const nombres = nombreLimpio(nombresMatch[2])
+  if (!numero || !apellidos || !nombres) return null
+
+  const sexo = datos[2]
+  return identidad(
+    numero,
+    nombres,
+    apellidos,
+    sexo === 'M' || sexo === 'F' ? sexo : null,
+    fechaCorta(datos[1])
+  )
+}
+
+function pareceMrz(raw: string) {
+  const compact = raw.toUpperCase().replace(/[^A-Z0-9<]/g, '')
+  return compact.includes('ICCOL') || (compact.includes('<<') && /\d{6}\d[MF<]\d{6}/.test(compact))
+}
+
+/**
+ * Lee el reverso de la cédula. Acepta el PDF417 de la cédula vieja, las tres
+ * líneas de la cédula nueva, el número solo y un texto con apellidos y nombres.
+ */
+export function parseLecturaCedula(raw: string): ParsedCedula | null {
+  const text = raw.trim()
+  if (!text) return null
+
+  if (text.includes('PubDSK_')) return parsePdf417(text)
+  if (pareceMrz(text)) return parseMrz(text)
+
+  if (DOCUMENT.test(text)) return identidad(text, null, null)
+
+  const parts = text
+    .split(/[|;]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  if (parts.length >= 2 && DOCUMENT.test(parts[0])) {
+    const names = namesFromTokens(parts.slice(1))
+    return identidad(parts[0], names.nombres, names.apellidos)
+  }
+
+  const document = text.match(/(?:^|\D)(\d{6,12})(?=\D|$)/)
+  if (!document) return null
+
+  const rest = text.replace(document[1], ' ')
+  const names = namesFromTokens(letterTokens(rest))
+  return identidad(document[1], names.nombres, names.apellidos)
+}

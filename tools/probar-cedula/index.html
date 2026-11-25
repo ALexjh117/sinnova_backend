@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Leer cédula</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: "Segoe UI", sans-serif;
+        background: #111;
+        color: #f4f4f4;
+      }
+
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 20px 16px 48px;
+      }
+
+      video,
+      img {
+        width: 100%;
+        max-height: 480px;
+        background: #000;
+      }
+
+      button {
+        font: inherit;
+        margin: 8px 8px 0 0;
+        padding: 12px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: #f4f4f4;
+        color: #111;
+        cursor: pointer;
+      }
+
+      button.secundario {
+        background: #2a2a2a;
+        color: #f4f4f4;
+      }
+
+      #persona {
+        font-size: 1.4rem;
+        line-height: 1.35;
+      }
+
+      .ok {
+        color: #9d8;
+      }
+
+      .error {
+        color: #f99;
+      }
+
+      pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        background: #1b1b1b;
+        padding: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Leer cédula</h1>
+      <p>
+        Muestra el <strong>reverso</strong>. En la cédula vieja, el código de rayas. En la nueva,
+        las tres líneas de abajo. Acércala, sin reflejo, y mantenla quieta.
+      </p>
+      <p>
+        <button id="abrir" type="button">Abrir cámara</button>
+        <button id="cambiar" class="secundario" type="button" hidden>Cambiar de cámara</button>
+        <button id="leer" type="button" disabled>Tomar foto y leer</button>
+        <button id="otra" class="secundario" type="button" hidden>Leer otra</button>
+      </p>
+      <video id="video" autoplay playsinline muted hidden></video>
+      <img id="foto" alt="Foto de la cédula" hidden />
+      <p id="resolucion"></p>
+      <p id="estado">La cámara está apagada.</p>
+      <p id="persona"></p>
+      <pre id="crudo" hidden></pre>
+    </main>
+    <script type="module">
+      let readBarcodes = null
+
+      function cargarLector() {
+        if (readBarcodes) return Promise.resolve()
+        return import('https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.0/dist/es/reader/index.js').then((modulo) => {
+          modulo.setZXingModuleOverrides({
+            locateFile(path, prefix) {
+              if (path.endsWith('.wasm')) {
+                return `https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.0/dist/reader/${path}`
+              }
+              return prefix + path
+            },
+          })
+          readBarcodes = modulo.readBarcodes
+        })
+      }
+
+      const abrir = document.querySelector('#abrir')
+      const cambiar = document.querySelector('#cambiar')
+      const leer = document.querySelector('#leer')
+      const otra = document.querySelector('#otra')
+      const video = document.querySelector('#video')
+      const foto = document.querySelector('#foto')
+      const estado = document.querySelector('#estado')
+      const resolucion = document.querySelector('#resolucion')
+      const persona = document.querySelector('#persona')
+      const crudo = document.querySelector('#crudo')
+
+      const DOCUMENTO = /^\d{6,12}$/
+      let stream = null
+      let facing = 'environment'
+      let worker = null
+      let ocupado = false
+      let detenido = false
+      let timer = 0
+
+      function identidad(numero, nombres, apellidos, sexo = null, fecha = null) {
+        return { numeroDocumento: numero, nombres, apellidos, sexo, fechaNacimiento: fecha }
+      }
+
+      function documentoLimpio(value) {
+        const numero = value.replace(/\D/g, '').replace(/^0+/, '')
+        return DOCUMENTO.test(numero) ? numero : null
+      }
+
+      function campo(raw, start, end) {
+        return raw.slice(start, end).replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
+      }
+
+      function nombreLimpio(value) {
+        return value
+          .replace(/<+/g, ' ')
+          .replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ ]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      }
+
+      function fechaIso(anio, mes, dia) {
+        if (!/^\d{4}$/.test(anio) || !/^\d{2}$/.test(mes) || !/^\d{2}$/.test(dia)) return null
+        const year = Number(anio)
+        const month = Number(mes)
+        const day = Number(dia)
+        if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null
+        return `${anio}-${mes}-${dia}`
+      }
+
+      function fechaCorta(yymmdd) {
+        const anioCorto = Number(yymmdd.slice(0, 2))
+        const siglo = anioCorto > new Date().getFullYear() % 100 ? 1900 : 2000
+        return fechaIso(String(siglo + anioCorto), yymmdd.slice(2, 4), yymmdd.slice(4, 6))
+      }
+
+      function esColaPdf417(parte) {
+        return /^[MF](?:19|20)\d{6}/.test(parte)
+      }
+
+      function datosColaPdf417(parte) {
+        const sexo = parte[0] === 'M' || parte[0] === 'F' ? parte[0] : null
+        const fecha = parte.match(/(19|20)(\d{2})(\d{2})(\d{2})/)
+        return {
+          sexo,
+          fechaNacimiento: fecha ? fechaIso(`${fecha[1]}${fecha[2]}`, fecha[3], fecha[4]) : null,
+        }
+      }
+
+      function parsePdf417Fijo(raw, mark) {
+        const numero = documentoLimpio(campo(raw, mark + 24, mark + 34))
+        const apellido1 = nombreLimpio(campo(raw, mark + 34, mark + 56))
+        const apellido2 = nombreLimpio(campo(raw, mark + 57, mark + 80))
+        const nombre1 = nombreLimpio(campo(raw, mark + 80, mark + 103))
+        const nombre2 = nombreLimpio(campo(raw, mark + 103, mark + 126))
+        const sexo = campo(raw, mark + 127, mark + 128)
+        const nacimiento = fechaIso(
+          campo(raw, mark + 128, mark + 132),
+          campo(raw, mark + 132, mark + 134),
+          campo(raw, mark + 134, mark + 136)
+        )
+        if (!numero || !apellido1 || !nombre1) return null
+        return identidad(
+          numero,
+          [nombre1, nombre2].filter(Boolean).join(' '),
+          [apellido1, apellido2].filter(Boolean).join(' '),
+          sexo === 'M' || sexo === 'F' ? sexo : null,
+          nacimiento
+        )
+      }
+
+      function parsePdf417PorNulos(raw) {
+        const partes = raw
+          .split(/\0+/)
+          .map((parte) => parte.trim())
+          .filter(Boolean)
+        const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte))
+        if (indice < 0) return null
+        const bloque = partes[indice]
+        const corte = bloque.search(/[A-Za-zÁÉÍÓÚÑ]/)
+        const numero = documentoLimpio(bloque.slice(0, corte))
+        const apellido1 = nombreLimpio(bloque.slice(corte))
+        const siguientes = partes.slice(indice + 1)
+        const colaIndice = siguientes.findIndex((parte) => esColaPdf417(parte))
+        const nombres = (colaIndice < 0 ? siguientes : siguientes.slice(0, colaIndice))
+          .map((parte) => nombreLimpio(parte))
+          .filter(Boolean)
+        if (!numero || !apellido1 || nombres.length === 0) return null
+        const cola = colaIndice < 0 ? '' : siguientes[colaIndice]
+        const { sexo, fechaNacimiento } = datosColaPdf417(cola)
+        const apellido2 = nombres.length > 1 ? nombres[0] : ''
+        const nombresPersona = (nombres.length > 1 ? nombres.slice(1) : nombres).join(' ')
+        return identidad(
+          numero,
+          nombresPersona,
+          [apellido1, apellido2].filter(Boolean).join(' '),
+          sexo,
+          fechaNacimiento
+        )
+      }
+
+      function parsePdf417(raw) {
+        const texto = raw.replaceAll('\uFFFD', '\0')
+        const mark = texto.indexOf('PubDSK_')
+        if (mark < 0) return null
+        if (texto.length >= mark + 136) {
+          const fijo = parsePdf417Fijo(texto, mark)
+          if (fijo) return fijo
+        }
+        return parsePdf417PorNulos(texto)
+      }
+
+      function mejorNombre(raw) {
+        const regex = /([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)/g
+        let mejor = null
+        let puntaje = 0
+        for (const linea of raw.toUpperCase().replace(/[«‹]/g, '<').split(/\r?\n/)) {
+          for (const match of linea.matchAll(regex)) {
+            const letras = (match[1] + match[2]).replace(/</g, '').length
+            if (letras > puntaje) {
+              puntaje = letras
+              mejor = match
+            }
+          }
+        }
+        return puntaje >= 8 ? mejor : null
+      }
+
+      function parseMrz(raw) {
+        const compact = raw
+          .toUpperCase()
+          .replace(/[«‹]/g, '<')
+          .replace(/[^A-Z0-9<]/g, '')
+        const datos = compact.match(/(\d{6})[0-9O]([MF<])(\d{6})[0-9O][A-Z0]{3}([0-9O<]{6,})/)
+        const nombresMatch = mejorNombre(raw)
+        if (!datos || !nombresMatch) return null
+        const cola = datos[4].replaceAll('O', '0')
+        const numero = documentoLimpio(cola.length >= 12 ? cola.slice(0, -1) : cola)
+        const apellidos = nombreLimpio(nombresMatch[1])
+        const nombres = nombreLimpio(nombresMatch[2])
+        if (!numero || !apellidos || !nombres) return null
+        return identidad(
+          numero,
+          nombres,
+          apellidos,
+          datos[2] === 'M' || datos[2] === 'F' ? datos[2] : null,
+          fechaCorta(datos[1])
+        )
+      }
+
+      function interpretar(raw) {
+        const text = raw.trim()
+        if (!text) return null
+        if (text.includes('PubDSK_')) return parsePdf417(text)
+        const compact = text.toUpperCase().replace(/[^A-Z0-9<]/g, '')
+        if (
+          compact.includes('ICCOL') ||
+          (compact.includes('<<') && /(\d{6})[0-9O]([MF<])(\d{6})/.test(compact))
+        ) {
+          return parseMrz(text)
+        }
+        return null
+      }
+
+      function bytesATexto(bytes) {
+        let texto = ''
+        for (const byte of bytes) texto += String.fromCharCode(byte)
+        return texto
+      }
+
+      function hexATexto(hex) {
+        const limpio = hex.replace(/[^0-9A-Fa-f]/g, '')
+        if (limpio.length < 20 || limpio.length % 2 !== 0) return hex
+        let texto = ''
+        for (let i = 0; i < limpio.length; i += 2) {
+          texto += String.fromCharCode(Number.parseInt(limpio.slice(i, i + 2), 16))
+        }
+        return texto
+      }
+
+      function textoCodigo(text) {
+        if (text.includes('PubDSK_') || text.includes('<<') || text.includes('ICCOL')) return text
+        const sinEspacios = text.replace(/\s/g, '')
+        if (/^[0-9A-Fa-f]+$/.test(sinEspacios) && sinEspacios.length % 2 === 0 && sinEspacios.length > 20) {
+          return hexATexto(sinEspacios)
+        }
+        return text
+      }
+
+      function escapar(value) {
+        return Array.from(value, (char) => {
+          const code = char.charCodeAt(0)
+          if (code === 0) return '␀'
+          if (code < 32 || code === 127) return '\\x' + code.toString(16).padStart(2, '0')
+          return char
+        }).join('')
+      }
+
+      function mostrar(leida, crudoTexto) {
+        detenido = true
+        window.clearInterval(timer)
+        persona.textContent = `${leida.nombres} ${leida.apellidos} · ${leida.numeroDocumento}`
+        const extras = [leida.sexo, leida.fechaNacimiento].filter(Boolean).join(' · ')
+        estado.textContent = extras ? `Leída. ${extras}` : 'Leída.'
+        estado.className = 'ok'
+        crudo.hidden = false
+        crudo.textContent = escapar(crudoTexto).slice(0, 1500)
+        otra.hidden = false
+        leer.disabled = true
+      }
+
+      function cuadro(origen, maximo, recorte) {
+        const ancho = origen.videoWidth || origen.naturalWidth || origen.width
+        const alto = origen.videoHeight || origen.naturalHeight || origen.height
+        const y = recorte ? Math.round(alto * recorte) : 0
+        const altoUtil = alto - y
+        const escala = maximo ? Math.min(1, maximo / ancho) : 1
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(ancho * escala))
+        canvas.height = Math.max(1, Math.round(altoUtil * escala))
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        ctx.drawImage(origen, 0, y, ancho, altoUtil, 0, 0, canvas.width, canvas.height)
+        return canvas
+      }
+
+      async function leerCodigo(canvas) {
+        await cargarLector()
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        const imagen = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        const codigos = await readBarcodes(imagen, {
+          formats: ['PDF417', 'QRCode'],
+          tryHarder: true,
+          tryRotate: true,
+          tryInvert: true,
+          tryDenoise: true,
+          textMode: 'Hex',
+          maxNumberOfSymbols: 3,
+        })
+
+        for (const codigo of codigos) {
+          const candidatos = []
+          if (codigo.bytes?.length) candidatos.push(bytesATexto(codigo.bytes))
+          candidatos.push(textoCodigo(codigo.text ?? ''))
+          let incompleto = null
+          for (const texto of candidatos) {
+            if (/^https?:/i.test(texto)) continue
+            const leida = interpretar(texto)
+            if (leida) return { leida, texto }
+            if ((codigo.format ?? codigo.symbology ?? '').toLowerCase().includes('pdf')) incompleto = texto
+          }
+          if (incompleto) return { incompleto: true, texto: incompleto }
+        }
+
+        return null
+      }
+
+      async function leerLineas(origen) {
+        try {
+          await prepararTexto()
+        } catch (error) {
+          console.error(error)
+          return null
+        }
+        if (!worker) return null
+        const reconocimiento = await worker.recognize(cuadro(origen, 1600, 0.15))
+        const texto = reconocimiento.data.text ?? ''
+        const leida = interpretar(texto)
+        if (texto.trim()) {
+          crudo.hidden = false
+          crudo.textContent = texto.trim().slice(0, 1500)
+        }
+        return leida ? { leida, texto } : null
+      }
+
+      async function leerCuadro(origen) {
+        if ('BarcodeDetector' in window) {
+          try {
+            const nativo = new BarcodeDetector({ formats: ['pdf417', 'qr_code'] })
+            const encontrados = await nativo.detect(origen)
+            for (const codigo of encontrados) {
+              if (/^https?:/i.test(codigo.rawValue)) continue
+              const leida = interpretar(codigo.rawValue)
+              if (leida) return { leida, texto: codigo.rawValue }
+            }
+          } catch (error) {
+            console.error(error)
+          }
+        }
+
+        try {
+          const porCodigo = await leerCodigo(cuadro(origen, 1280))
+          if (porCodigo?.leida || porCodigo?.incompleto) return porCodigo
+        } catch (error) {
+          console.error(error)
+        }
+
+        try {
+          return await leerLineas(origen)
+        } catch (error) {
+          console.error(error)
+          return null
+        }
+      }
+
+      function cargarTesseract() {
+        if (window.Tesseract) return Promise.resolve()
+        return new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+          script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
+          script.onload = () => resolve()
+          script.onerror = () => reject(new Error('tesseract'))
+          document.head.appendChild(script)
+        })
+      }
+
+      async function prepararTexto() {
+        if (worker) return
+        await cargarTesseract()
+        worker = await Tesseract.createWorker('eng')
+        await worker.setParameters({
+          tessedit_pageseg_mode: '6',
+        })
+      }
+
+      function mostrarIncompleto(texto, desdeFoto) {
+        detenido = true
+        window.clearInterval(timer)
+        estado.className = ''
+        estado.textContent = desdeFoto
+          ? 'La foto vio el código, pero no separó el nombre.'
+          : 'Vio el código, pero no separó el nombre. Deja el código quieto y pulsa Tomar foto y leer.'
+        crudo.hidden = false
+        crudo.textContent = escapar(texto).slice(0, 1500)
+        leer.disabled = false
+      }
+
+      async function tomarFoto() {
+        const track = stream.getVideoTracks()[0]
+        const caps = track.getCapabilities?.() ?? {}
+        if (caps.focusMode?.includes('single-shot')) {
+          try {
+            await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] })
+            await new Promise((resolve) => window.setTimeout(resolve, 400))
+          } catch (error) {
+            console.error(error)
+          }
+        }
+
+        if (typeof ImageCapture === 'function') {
+          try {
+            const captura = new ImageCapture(track)
+            const blob = await captura.takePhoto()
+            if (foto.src.startsWith('blob:')) URL.revokeObjectURL(foto.src)
+            foto.src = URL.createObjectURL(blob)
+            foto.hidden = false
+            const bitmap = await createImageBitmap(blob)
+            resolucion.textContent = `Foto ${bitmap.width}×${bitmap.height}.`
+            return bitmap
+          } catch (error) {
+            console.error(error)
+          }
+        }
+
+        const canvas = cuadro(video)
+        foto.src = canvas.toDataURL('image/jpeg', 0.92)
+        foto.hidden = false
+        resolucion.textContent = `Foto ${canvas.width}×${canvas.height}.`
+        return canvas
+      }
+
+      async function leerFoto() {
+        if (ocupado || !stream) return
+        ocupado = true
+        detenido = true
+        window.clearInterval(timer)
+        estado.className = ''
+        estado.textContent = 'Cargando el lector…'
+        try {
+          await cargarLector()
+          estado.textContent = 'Tomando la foto…'
+          const imagen = await tomarFoto()
+          const resultado = await leerCuadro(imagen)
+          if (resultado?.leida) mostrar(resultado.leida, resultado.texto)
+          else if (resultado?.incompleto) mostrarIncompleto(resultado.texto, true)
+          else {
+            estado.textContent = 'La foto no mostró un código legible. Acerca el código y tómalo otra vez.'
+            leer.disabled = false
+          }
+        } catch (error) {
+          estado.textContent = 'No se pudo tomar la foto.'
+          estado.className = 'error'
+          leer.disabled = false
+          console.error(error)
+        } finally {
+          ocupado = false
+        }
+      }
+
+      function pedirCamara(modo) {
+        return navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: modo,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        })
+      }
+
+      async function aplicarOptica(track) {
+        const caps = track.getCapabilities?.() ?? {}
+        const pasos = []
+        if (caps.focusMode?.includes('continuous')) {
+          pasos.push({ advanced: [{ focusMode: 'continuous' }] })
+        }
+        for (const paso of pasos) {
+          try {
+            await track.applyConstraints(paso)
+          } catch (error) {
+            console.error(error)
+          }
+        }
+
+        const settings = track.getSettings?.() ?? {}
+        const ancho = settings.width
+        const alto = settings.height
+        const medida = ancho && alto ? `${ancho}×${alto}` : 'resolución no informada'
+        let enfoque = 'Esta cámara no informa autofoco.'
+        if (caps.focusMode?.includes('continuous')) {
+          enfoque = settings.focusMode === 'continuous' ? 'Autofoco continuo.' : 'El autofoco no quedó activo.'
+        }
+        resolucion.textContent = `Vista previa ${medida}. ${enfoque}`
+      }
+
+      async function encender() {
+        if (stream) {
+          for (const track of stream.getTracks()) track.stop()
+        }
+        detenido = false
+        persona.textContent = ''
+        crudo.hidden = true
+        otra.hidden = true
+        video.hidden = false
+        foto.hidden = true
+        resolucion.textContent = ''
+        estado.className = ''
+        estado.textContent = facing === 'environment' ? 'Abriendo la cámara de atrás…' : 'Abriendo la cámara…'
+        try {
+          stream = await pedirCamara({ exact: facing })
+        } catch (error) {
+          console.error(error)
+          try {
+            stream = await pedirCamara({ ideal: facing })
+          } catch (segundo) {
+            if (facing === 'user') throw segundo
+            facing = 'user'
+            stream = await pedirCamara({ ideal: 'user' })
+          }
+        }
+        const track = stream.getVideoTracks()[0]
+        await aplicarOptica(track)
+        video.srcObject = stream
+        await video.play()
+        cambiar.hidden = false
+        leer.disabled = false
+        window.clearInterval(timer)
+        estado.textContent = 'Enfoca el código y pulsa Tomar foto y leer.'
+      }
+
+      abrir.addEventListener('click', async () => {
+        try {
+          await encender()
+        } catch (error) {
+          estado.textContent = 'El navegador no dio permiso de cámara.'
+          estado.className = 'error'
+          console.error(error)
+        }
+      })
+
+      cambiar.addEventListener('click', async () => {
+        facing = facing === 'user' ? 'environment' : 'user'
+        await encender()
+      })
+
+      leer.addEventListener('click', () => leerFoto())
+
+      otra.addEventListener('click', async () => {
+        if (stream) await encender()
+      })
+    </script>
+  </body>
+</html>
