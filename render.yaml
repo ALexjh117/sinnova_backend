@@ -31,9 +31,9 @@ services:
       - key: APP_KEY
         generateValue: true
       - key: APP_URL
-        value: https://sira-cauca-api.onrender.com
+        value: https://sinnova-backend.onrender.com
       - key: CORS_ORIGIN
-        value: https://sira-cauca.onrender.com
+        value: https://sinnova-frontend.onrender.com
       - key: DB_HOST
         fromDatabase:
           name: sira-cauca-db

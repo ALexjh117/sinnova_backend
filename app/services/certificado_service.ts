@@ -1,5 +1,6 @@
 import { Exception } from '@adonisjs/core/exceptions'
 import db from '@adonisjs/lucid/services/db'
+import env from '#start/env'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import Asistencia from '#models/asistencia'
 import Certificado from '#models/certificado'
@@ -207,6 +208,7 @@ export default class CertificadoService {
     const persona = certificado.asistencia.persona
     const evento = certificado.asistencia.evento
     const cuando = `${evento.fecha.toISODate()} de ${String(evento.horaInicio).slice(0, 5)} a ${String(evento.horaFin).slice(0, 5)}`
+    const publico = (env.get('CORS_ORIGIN') || 'https://sinnova-frontend.onrender.com').replace(/\/$/, '')
     const contenido = await renderConstancia({
       nombre: persona.fullName,
       documento: `${persona.tipoDocumento} ${persona.numeroDocumento}`,
@@ -215,6 +217,7 @@ export default class CertificadoService {
       lugar: evento.lugar,
       folio: certificado.folio,
       codigo: certificado.codigoVerificacion,
+      verificacionUrl: `${publico}/constancia/verificar?codigo=${encodeURIComponent(certificado.codigoVerificacion)}`,
     })
 
     return { contenido, folio: certificado.folio }
