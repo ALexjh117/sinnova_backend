@@ -108,6 +108,10 @@ export default defineConfig({
       pattern: 'database/schema.sql',
       reloadServer: false,
     },
+    {
+      pattern: 'resources/brand/**',
+      reloadServer: false,
+    },
   ],
 
   hooks: {
