@@ -84,6 +84,9 @@ router
     router.patch('eventos/:id/estado', [EventosController, 'estado']).as('eventos.estado')
 
     router.get('eventos/:id/asistencias', [AsistenciasController, 'index']).as('asistencias.index')
+    router
+      .post('eventos/:id/asistencias/asociar', [AsistenciasController, 'asociar'])
+      .as('asistencias.asociar')
     router.post('eventos/:id/asistencias', [AsistenciasController, 'store']).as('asistencias.store')
 
     router.get('eventos/:id/certificados', [CertificadosController, 'index']).as('certificados.index')

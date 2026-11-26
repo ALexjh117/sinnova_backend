@@ -211,7 +211,7 @@ function parseMrz(raw: string): ParsedCedula | null {
   )
 }
 
-function pareceMrz(raw: string) {
+export function pareceMrz(raw: string) {
   const compact = raw.toUpperCase().replace(/[^A-Z0-9<]/g, '')
   return compact.includes('ICCOL') || (compact.includes('<<') && /\d{6}\d[MF<]\d{6}/.test(compact))
 }

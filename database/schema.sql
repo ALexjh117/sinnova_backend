@@ -183,8 +183,8 @@ CREATE TABLE asistencia (
     ON UPDATE CASCADE ON DELETE RESTRICT
 );
 
-COMMENT ON TABLE asistencia IS 'Una entrada por persona y evento. La misma cédula no se registra dos veces.';
-COMMENT ON COLUMN asistencia.lectura_cruda IS 'Texto leído del PDF417 de la cédula. Vacío cuando el registro es manual.';
+COMMENT ON TABLE asistencia IS 'Una entrada por persona y evento. La misma persona no se registra dos veces.';
+COMMENT ON COLUMN asistencia.lectura_cruda IS 'Texto leído del código. Vacío cuando el registro es manual.';
 
 CREATE INDEX asistencia_evento_entrada_idx ON asistencia (id_evento, fecha_hora_entrada);
 CREATE INDEX asistencia_persona_idx ON asistencia (id_persona);

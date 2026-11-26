@@ -394,6 +394,121 @@ test.group('Asistencia sindical', () => {
     assert.equal(resumen.body().data.nombre, 'Asamblea del centro')
   })
 
+  test('un carné desconocido no registra hasta asociarlo a la persona', async ({ client, assert }) => {
+    const { organizador } = await seed()
+    const token = await login(client, organizador.email)
+
+    const created = await client.post('/api/v1/eventos').bearerToken(token).json({
+      nombre: 'Evento con carné',
+      fecha: '2026-11-21',
+      horaInicio: '08:00',
+      horaFin: '12:00',
+    })
+    const eventoId = created.body().data.id
+    await client.patch(`/api/v1/eventos/${eventoId}/estado`).bearerToken(token).json({ estado: 'en_curso' })
+
+    await client.post(`/api/v1/eventos/${eventoId}/asistencias`).bearerToken(token).json({
+      metodo: 'manual',
+      tipoDocumento: 'CC',
+      numeroDocumento: '12345678',
+      nombres: 'ANA',
+      apellidos: 'RUIZ',
+    })
+
+    const ajeno = await client.post(`/api/v1/eventos/${eventoId}/asistencias`).bearerToken(token).json({
+      metodo: 'codigo_barras',
+      formato: 'CODE_128',
+      lecturaCruda: 'CARNET-12345678',
+    })
+    ajeno.assertStatus(422)
+    assert.equal(ajeno.body().code, 'E_CODIGO_SIN_USUARIO')
+    assert.equal(ajeno.body().lectura.formato, 'CODE_128')
+    assert.equal(ajeno.body().lectura.visible, 'CARNET-12345678')
+
+    const asociado = await client
+      .post(`/api/v1/eventos/${eventoId}/asistencias/asociar`)
+      .bearerToken(token)
+      .json({
+        lecturaCruda: 'CARNET-SENA-00912',
+        formato: 'CODE_128',
+        tipoDocumento: 'CC',
+        numeroDocumento: '1099555666',
+        nombres: 'MARTA',
+        apellidos: 'DIAZ',
+      })
+    asociado.assertStatus(200)
+    assert.equal(asociado.body().data.persona.fullName, 'MARTA DIAZ')
+
+    const repetido = await client.post(`/api/v1/eventos/${eventoId}/asistencias`).bearerToken(token).json({
+      metodo: 'codigo_barras',
+      formato: 'CODE_128',
+      lecturaCruda: 'carnet-sena-00912',
+    })
+    repetido.assertStatus(409)
+
+    const cruce = await client
+      .post(`/api/v1/eventos/${eventoId}/asistencias/asociar`)
+      .bearerToken(token)
+      .json({
+        lecturaCruda: 'CARNET-SENA-00912',
+        formato: 'CODE_128',
+        tipoDocumento: 'CC',
+        numeroDocumento: '1099000001',
+        nombres: 'OTRA',
+        apellidos: 'PERSONA',
+      })
+    cruce.assertStatus(409)
+
+    const segundo = await client.post('/api/v1/eventos').bearerToken(token).json({
+      nombre: 'Otro evento con carné',
+      fecha: '2026-11-22',
+      horaInicio: '08:00',
+      horaFin: '12:00',
+    })
+    const segundoId = segundo.body().data.id
+    await client.patch(`/api/v1/eventos/${segundoId}/estado`).bearerToken(token).json({ estado: 'en_curso' })
+
+    const reconocida = await client.post(`/api/v1/eventos/${segundoId}/asistencias`).bearerToken(token).json({
+      metodo: 'codigo_barras',
+      formato: 'QR_CODE',
+      lecturaCruda: 'CARNET-SENA-00912',
+    })
+    reconocida.assertStatus(200)
+    assert.equal(reconocida.body().data.persona.numeroDocumento, '1099555666')
+    assert.equal(reconocida.body().data.persona.fullName, 'MARTA DIAZ')
+  })
+
+  test('el código con el documento de un usuario registra a esa persona', async ({ client, assert }) => {
+    const { organizador } = await seed()
+    const token = await login(client, organizador.email)
+
+    const created = await client.post('/api/v1/eventos').bearerToken(token).json({
+      nombre: 'Evento de funcionarios',
+      fecha: '2026-11-21',
+      horaInicio: '08:00',
+      horaFin: '12:00',
+    })
+    const eventoId = created.body().data.id
+    await client.patch(`/api/v1/eventos/${eventoId}/estado`).bearerToken(token).json({ estado: 'en_curso' })
+
+    const entrada = await client.post(`/api/v1/eventos/${eventoId}/asistencias`).bearerToken(token).json({
+      metodo: 'codigo_barras',
+      formato: 'CODE_39',
+      lecturaCruda: organizador.numeroDocumento,
+    })
+
+    entrada.assertStatus(200)
+    assert.equal(entrada.body().data.persona.numeroDocumento, organizador.numeroDocumento)
+    assert.equal(entrada.body().data.persona.fullName, 'Omar Organizador')
+
+    const repetida = await client.post(`/api/v1/eventos/${eventoId}/asistencias`).bearerToken(token).json({
+      metodo: 'codigo_barras',
+      formato: 'QR_CODE',
+      lecturaCruda: `CC ${organizador.numeroDocumento}`,
+    })
+    repetida.assertStatus(409)
+  })
+
   test('el usuario cambia su propia contraseña', async ({ client, assert }) => {
     const { organizador } = await seed()
     const token = await login(client, organizador.email)

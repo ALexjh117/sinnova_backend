@@ -1,10 +1,15 @@
 import { Exception } from '@adonisjs/core/exceptions'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DateTime } from 'luxon'
 import Asistencia from '#models/asistencia'
+import Evento from '#models/evento'
 import Persona from '#models/persona'
+import PersonaIdentificador from '#models/persona_identificador'
+import Usuario from '#models/usuario'
 import { assertCan, type AccessScope } from '#services/access_control'
-import { parseLecturaCedula } from '#services/cedula_parser'
+import CodigoSinUsuarioException from '#exceptions/codigo_sin_usuario_exception'
+import { interpretarCodigo, type LecturaCodigo } from '#services/codigo_parser'
 import CertificadoService from '#services/certificado_service'
 import EventoService from '#services/evento_service'
 import { rethrowDatabaseError } from '#services/database_error'
@@ -13,19 +18,20 @@ import { resolvePage } from '#services/pagination'
 type RegistrarAsistencia = {
   metodo: 'codigo_barras' | 'manual'
   lecturaCruda?: string
+  formato?: string
   tipoDocumento?: string
   numeroDocumento?: string
   nombres?: string
   apellidos?: string
 }
 
-type Identity = {
+type AsociarAsistencia = {
+  lecturaCruda: string
+  formato?: string
   tipoDocumento: string
   numeroDocumento: string
-  nombres: string | null
-  apellidos: string | null
-  sexo: string | null
-  fechaNacimiento: string | null
+  nombres?: string
+  apellidos?: string
 }
 
 export default class AsistenciaService {
@@ -46,64 +52,71 @@ export default class AsistenciaService {
   async registrar(scope: AccessScope, eventoId: number, payload: RegistrarAsistencia) {
     assertCan(scope, 'asistencias.registrar')
     const evento = await new EventoService().findOwned(scope, eventoId)
+    this.assertEnCurso(evento)
 
+    const persona = await db.transaction(async (trx) => {
+      const persona = await this.resolverPersona(trx, payload)
+      if (payload.metodo === 'codigo_barras') {
+        await this.recordar(trx, persona.id, interpretarCodigo(payload.lecturaCruda ?? '', payload.formato))
+      } else {
+        await this.recordarDocumento(trx, persona)
+      }
+      return persona
+    })
+
+    return this.abrirEntrada(scope, evento, persona, payload.metodo, payload.lecturaCruda)
+  }
+
+  async asociar(scope: AccessScope, eventoId: number, payload: AsociarAsistencia) {
+    assertCan(scope, 'asistencias.registrar')
+    const evento = await new EventoService().findOwned(scope, eventoId)
+    this.assertEnCurso(evento)
+    const lectura = interpretarCodigo(payload.lecturaCruda, payload.formato)
+
+    const persona = await db.transaction(async (trx) => {
+      await this.assertCodigoLibre(trx, lectura, payload.tipoDocumento, payload.numeroDocumento)
+      const persona = await this.encontrarOCrearPorDocumento(trx, payload)
+      await this.recordar(trx, persona.id, lectura)
+      await this.recordarDocumento(trx, persona)
+      return persona
+    })
+
+    return this.abrirEntrada(scope, evento, persona, 'codigo_barras', payload.lecturaCruda)
+  }
+
+  private assertEnCurso(evento: Evento) {
     if (evento.estado !== 'en_curso') {
       throw new Exception('El evento no está en curso', { status: 409, code: 'E_CONFLICT' })
     }
+  }
 
-    const identity = this.resolveIdentity(payload)
-
+  private async abrirEntrada(
+    scope: AccessScope,
+    evento: Evento,
+    persona: Persona,
+    metodo: 'codigo_barras' | 'manual',
+    lecturaCruda?: string
+  ) {
     let asistencia: Asistencia
 
     try {
       asistencia = await db.transaction(async (trx) => {
-        let persona = await Persona.query({ client: trx })
-          .where('tipoDocumento', identity.tipoDocumento)
-          .where('numeroDocumento', identity.numeroDocumento)
-          .first()
-
-        if (!persona) {
-          if (!identity.nombres || !identity.apellidos) {
-            throw new Exception(
-              'No se pudieron leer los nombres. Envíalos junto con el documento.',
-              { status: 422, code: 'E_VALIDATION' }
-            )
-          }
-
-          persona = await Persona.create(
-            {
-              tipoDocumento: identity.tipoDocumento,
-              numeroDocumento: identity.numeroDocumento,
-              nombres: identity.nombres,
-              apellidos: identity.apellidos,
-              sexo: identity.sexo,
-              fechaNacimiento: identity.fechaNacimiento
-                ? DateTime.fromISO(identity.fechaNacimiento)
-                : null,
-              estado: true,
-            },
-            { client: trx }
-          )
-        }
-
-        const asistencia = await Asistencia.create(
+        const creada = await Asistencia.create(
           {
             idEvento: evento.id,
             idPersona: persona.id,
             idUsuarioRegistra: scope.idUsuario,
-            metodo: payload.metodo,
-            lecturaCruda: payload.lecturaCruda?.replace(/\0/g, '') || null,
+            metodo,
+            lecturaCruda: lecturaCruda?.replace(/\0/g, '') || null,
           },
           { client: trx }
         )
 
-        await new CertificadoService().crearConstancia(trx, evento, asistencia.id, scope.idUsuario)
-        return asistencia
+        await new CertificadoService().crearConstancia(trx, evento, creada.id, scope.idUsuario)
+        return creada
       })
     } catch (error) {
-      if (error instanceof Exception) {
-        throw error
-      }
+      if (error instanceof Exception) throw error
 
       const constraint = (error as { constraint?: string }).constraint
       if (constraint === 'asistencia_evento_persona_uidx') {
@@ -122,33 +135,205 @@ export default class AsistenciaService {
     return asistencia
   }
 
-  private resolveIdentity(payload: RegistrarAsistencia): Identity {
+  private async resolverPersona(trx: TransactionClientContract, payload: RegistrarAsistencia) {
     if (payload.metodo === 'manual') {
-      return {
+      return this.encontrarOCrearPorDocumento(trx, {
         tipoDocumento: payload.tipoDocumento ?? 'CC',
         numeroDocumento: payload.numeroDocumento!,
-        nombres: payload.nombres ?? null,
-        apellidos: payload.apellidos ?? null,
-        sexo: null,
-        fechaNacimiento: null,
-      }
+        nombres: payload.nombres,
+        apellidos: payload.apellidos,
+      })
     }
 
-    const parsed = parseLecturaCedula(payload.lecturaCruda ?? '')
-    if (!parsed) {
+    const lectura = interpretarCodigo(payload.lecturaCruda ?? '', payload.formato)
+    if (lectura.esCedulaOpaca) {
       throw new Exception('No se pudo leer el número de documento en el código', {
         status: 422,
         code: 'E_VALIDATION',
       })
     }
 
-    return {
-      tipoDocumento: payload.tipoDocumento ?? 'CC',
-      numeroDocumento: parsed.numeroDocumento,
-      nombres: payload.nombres ?? parsed.nombres,
-      apellidos: payload.apellidos ?? parsed.apellidos,
-      sexo: parsed.sexo,
-      fechaNacimiento: parsed.fechaNacimiento,
+    const existente = await this.buscarPersona(trx, lectura)
+    if (existente) return existente
+
+    if (lectura.puedeCrearPersona && lectura.cedula) {
+      return Persona.create(
+        {
+          tipoDocumento: payload.tipoDocumento ?? 'CC',
+          numeroDocumento: lectura.cedula.numeroDocumento,
+          nombres: payload.nombres ?? lectura.cedula.nombres!,
+          apellidos: payload.apellidos ?? lectura.cedula.apellidos!,
+          sexo: lectura.cedula.sexo,
+          fechaNacimiento: lectura.cedula.fechaNacimiento
+            ? DateTime.fromISO(lectura.cedula.fechaNacimiento)
+            : null,
+          estado: true,
+        },
+        { client: trx }
+      )
     }
+
+    throw new CodigoSinUsuarioException({
+      formato: lectura.formato,
+      contenido: lectura.contenido,
+      visible: lectura.visible,
+    })
+  }
+
+  private async buscarPersona(trx: TransactionClientContract, lectura: LecturaCodigo) {
+    if (lectura.claves.length > 0) {
+      const identificador = await PersonaIdentificador.query({ client: trx })
+        .whereIn('valor', lectura.claves)
+        .first()
+
+      if (identificador) {
+        const persona = await Persona.query({ client: trx }).where('id', identificador.idPersona).first()
+        if (persona) return persona
+      }
+    }
+
+    return this.porNumero(trx, lectura.numeros)
+  }
+
+  private async porNumero(trx: TransactionClientContract, numeros: string[]) {
+    if (numeros.length === 0) return null
+
+    const personas = await Persona.query({ client: trx }).whereIn('numeroDocumento', numeros)
+    if (personas.length > 0) return this.preferir(personas)
+
+    const usuarios = await Usuario.query({ client: trx })
+      .whereIn('numeroDocumento', numeros)
+      .where('estado', true)
+
+    if (usuarios.length === 0) return null
+    return this.personaDesdeUsuario(trx, this.preferir(usuarios))
+  }
+
+  private preferir<T extends { tipoDocumento: string }>(filas: T[]) {
+    return filas.find((fila) => fila.tipoDocumento === 'CC') ?? filas[0]
+  }
+
+  private async personaDesdeUsuario(trx: TransactionClientContract, usuario: Usuario) {
+    const persona = await Persona.query({ client: trx })
+      .where('tipoDocumento', usuario.tipoDocumento)
+      .where('numeroDocumento', usuario.numeroDocumento)
+      .first()
+
+    if (persona) return persona
+
+    return Persona.create(
+      {
+        tipoDocumento: usuario.tipoDocumento,
+        numeroDocumento: usuario.numeroDocumento,
+        nombres: usuario.nombres,
+        apellidos: usuario.apellidos,
+        estado: true,
+      },
+      { client: trx }
+    )
+  }
+
+  private async encontrarOCrearPorDocumento(
+    trx: TransactionClientContract,
+    payload: {
+      tipoDocumento: string
+      numeroDocumento: string
+      nombres?: string
+      apellidos?: string
+    }
+  ) {
+    const persona = await Persona.query({ client: trx })
+      .where('tipoDocumento', payload.tipoDocumento)
+      .where('numeroDocumento', payload.numeroDocumento)
+      .first()
+
+    if (persona) return persona
+
+    const usuario = await Usuario.query({ client: trx })
+      .where('tipoDocumento', payload.tipoDocumento)
+      .where('numeroDocumento', payload.numeroDocumento)
+      .where('estado', true)
+      .first()
+
+    const nombres = payload.nombres ?? usuario?.nombres
+    const apellidos = payload.apellidos ?? usuario?.apellidos
+
+    if (!nombres || !apellidos) {
+      throw new Exception('Indica los nombres y apellidos para asociar este código.', {
+        status: 422,
+        code: 'E_VALIDATION',
+      })
+    }
+
+    return Persona.create(
+      {
+        tipoDocumento: payload.tipoDocumento,
+        numeroDocumento: payload.numeroDocumento,
+        nombres,
+        apellidos,
+        estado: true,
+      },
+      { client: trx }
+    )
+  }
+
+  private async assertCodigoLibre(
+    trx: TransactionClientContract,
+    lectura: LecturaCodigo,
+    tipoDocumento: string,
+    numeroDocumento: string
+  ) {
+    if (!lectura.clavePrincipal) return
+
+    const ocupado = await PersonaIdentificador.query({ client: trx })
+      .where('valor', lectura.clavePrincipal)
+      .first()
+
+    if (!ocupado) return
+
+    const duena = await Persona.query({ client: trx }).where('id', ocupado.idPersona).first()
+    if (!duena) return
+    if (duena.tipoDocumento === tipoDocumento && duena.numeroDocumento === numeroDocumento) return
+
+    throw new Exception('Este código ya está asociado a otra persona', {
+      status: 409,
+      code: 'E_DUPLICATE',
+    })
+  }
+
+  private async recordar(trx: TransactionClientContract, idPersona: number, lectura: LecturaCodigo) {
+    for (const valor of lectura.claves) {
+      const existente = await PersonaIdentificador.query({ client: trx }).where('valor', valor).first()
+      if (existente) continue
+
+      try {
+        await PersonaIdentificador.create(
+          {
+            idPersona,
+            formato: lectura.formato,
+            valor,
+            contenido: lectura.visible,
+          },
+          { client: trx }
+        )
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') continue
+        throw error
+      }
+    }
+  }
+
+  private async recordarDocumento(trx: TransactionClientContract, persona: Persona) {
+    await this.recordar(trx, persona.id, {
+      formato: 'DOCUMENTO',
+      contenido: persona.numeroDocumento,
+      visible: persona.numeroDocumento,
+      clavePrincipal: persona.numeroDocumento,
+      claves: [persona.numeroDocumento, `DOC:${persona.numeroDocumento}`],
+      numeros: [persona.numeroDocumento],
+      cedula: null,
+      esCedulaOpaca: false,
+      puedeCrearPersona: false,
+    })
   }
 }

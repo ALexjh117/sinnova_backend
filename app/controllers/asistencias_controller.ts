@@ -2,7 +2,11 @@ import type { HttpContext } from '@adonisjs/core/http'
 import AsistenciaService from '#services/asistencia_service'
 import { resolveScope } from '#services/access_control'
 import AsistenciaTransformer from '#transformers/asistencia_transformer'
-import { listAsistenciasValidator, registrarAsistenciaValidator } from '#validators/asistencia'
+import {
+  asociarAsistenciaValidator,
+  listAsistenciasValidator,
+  registrarAsistenciaValidator,
+} from '#validators/asistencia'
 
 export default class AsistenciasController {
   async index({ auth, request, params, serialize }: HttpContext) {
@@ -22,6 +26,14 @@ export default class AsistenciasController {
     const payload = await request.validateUsing(registrarAsistenciaValidator)
     const scope = await resolveScope(auth.getUserOrFail())
     const asistencia = await new AsistenciaService().registrar(scope, params.id, payload)
+
+    return serialize(AsistenciaTransformer.transform(asistencia))
+  }
+
+  async asociar({ auth, request, params, serialize }: HttpContext) {
+    const payload = await request.validateUsing(asociarAsistenciaValidator)
+    const scope = await resolveScope(auth.getUserOrFail())
+    const asistencia = await new AsistenciaService().asociar(scope, params.id, payload)
 
     return serialize(AsistenciaTransformer.transform(asistencia))
   }
