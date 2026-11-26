@@ -41,7 +41,7 @@ function centrado(doc: PDFKit.PDFDocument, texto: string, y: number, color: stri
 export async function renderConstancia(datos: Constancia) {
   const verificacion =
     datos.verificacionUrl ??
-    `https://sinnova-frontend.onrender.com/constancia/verificar?codigo=${encodeURIComponent(datos.codigo)}`
+    `https://sinova.cloudsenactpi.net/constancia/verificar?codigo=${encodeURIComponent(datos.codigo)}`
   const qr = await QRCode.toBuffer(verificacion, {
     type: 'png',
     margin: 0,
