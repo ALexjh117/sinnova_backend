@@ -1,6 +1,5 @@
-# Dependencies and AdonisJS build
+# Dependencies. Also covers build/node_modules after npm ci.
 node_modules
-build
 tmp/*
 !tmp/.gitkeep
 
