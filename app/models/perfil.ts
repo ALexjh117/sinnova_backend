@@ -9,7 +9,7 @@ export default class Perfil extends BaseModel {
   declare id: number
 
   @column()
-  declare codigo: 'administrador' | 'organizador'
+  declare codigo: 'administrador' | 'administrador_general' | 'administrador_centro' | 'organizador'
 
   @column()
   declare nombre: string

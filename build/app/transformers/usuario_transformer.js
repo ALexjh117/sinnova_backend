@@ -14,7 +14,7 @@ export default class UsuarioTransformer extends BaseTransformer {
             numeroDocumento: this.resource.numeroDocumento,
             email: this.resource.email,
             estado: this.resource.estado,
-            isAdmin: perfil?.codigo === 'administrador',
+            isAdmin: perfil?.codigo === 'administrador' || perfil?.codigo === 'administrador_general' || perfil?.codigo === 'administrador_centro',
             perfil: perfil
                 ? { id: perfil.id, codigo: perfil.codigo, nombre: perfil.nombre }
                 : null,

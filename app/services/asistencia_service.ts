@@ -54,15 +54,21 @@ export default class AsistenciaService {
     const evento = await new EventoService().findOwned(scope, eventoId)
     this.assertEnCurso(evento)
 
-    const persona = await db.transaction(async (trx) => {
-      const persona = await this.resolverPersona(trx, payload)
-      if (payload.metodo === 'codigo_barras') {
-        await this.recordar(trx, persona.id, interpretarCodigo(payload.lecturaCruda ?? '', payload.formato))
-      } else {
-        await this.recordarDocumento(trx, persona)
-      }
-      return persona
-    })
+    let persona: Persona
+    try {
+      persona = await db.transaction(async (trx) => {
+        const persona = await this.resolverPersona(trx, payload)
+        if (payload.metodo === 'codigo_barras') {
+          await this.recordar(trx, persona.id, interpretarCodigo(payload.lecturaCruda ?? '', payload.formato))
+        } else {
+          await this.recordarDocumento(trx, persona)
+        }
+        return persona
+      })
+    } catch (error) {
+      if (error instanceof Exception) throw error
+      rethrowDatabaseError(error, 'No se pudo registrar la entrada')
+    }
 
     return this.abrirEntrada(scope, evento, persona, payload.metodo, payload.lecturaCruda)
   }
@@ -73,13 +79,19 @@ export default class AsistenciaService {
     this.assertEnCurso(evento)
     const lectura = interpretarCodigo(payload.lecturaCruda, payload.formato)
 
-    const persona = await db.transaction(async (trx) => {
-      await this.assertCodigoLibre(trx, lectura, payload.tipoDocumento, payload.numeroDocumento)
-      const persona = await this.encontrarOCrearPorDocumento(trx, payload)
-      await this.recordar(trx, persona.id, lectura)
-      await this.recordarDocumento(trx, persona)
-      return persona
-    })
+    let persona: Persona
+    try {
+      persona = await db.transaction(async (trx) => {
+        await this.assertCodigoLibre(trx, lectura, payload.tipoDocumento, payload.numeroDocumento)
+        const persona = await this.encontrarOCrearPorDocumento(trx, payload)
+        await this.recordar(trx, persona.id, lectura)
+        await this.recordarDocumento(trx, persona)
+        return persona
+      })
+    } catch (error) {
+      if (error instanceof Exception) throw error
+      rethrowDatabaseError(error, 'No se pudo registrar la entrada')
+    }
 
     return this.abrirEntrada(scope, evento, persona, 'codigo_barras', payload.lecturaCruda)
   }
@@ -157,13 +169,22 @@ export default class AsistenciaService {
     if (existente) return existente
 
     if (lectura.puedeCrearPersona && lectura.cedula) {
+      const nombres = this.texto(payload.nombres) ?? this.texto(lectura.cedula.nombres)
+      const apellidos = this.texto(payload.apellidos) ?? this.texto(lectura.cedula.apellidos)
+      if (!nombres || !apellidos) {
+        throw new Exception('No se pudo leer el nombre en el código', {
+          status: 422,
+          code: 'E_VALIDATION',
+        })
+      }
+
       return Persona.create(
         {
           tipoDocumento: payload.tipoDocumento ?? 'CC',
-          numeroDocumento: lectura.cedula.numeroDocumento,
-          nombres: payload.nombres ?? lectura.cedula.nombres!,
-          apellidos: payload.apellidos ?? lectura.cedula.apellidos!,
-          sexo: lectura.cedula.sexo,
+          numeroDocumento: lectura.cedula.numeroDocumento.replace(/\0/g, '').trim(),
+          nombres,
+          apellidos,
+          sexo: lectura.cedula.sexo === 'M' || lectura.cedula.sexo === 'F' ? lectura.cedula.sexo : null,
           fechaNacimiento: lectura.cedula.fechaNacimiento
             ? DateTime.fromISO(lectura.cedula.fechaNacimiento)
             : null,
@@ -242,21 +263,22 @@ export default class AsistenciaService {
       apellidos?: string
     }
   ) {
+    const numeroDocumento = payload.numeroDocumento.replace(/\0/g, '').trim()
     const persona = await Persona.query({ client: trx })
       .where('tipoDocumento', payload.tipoDocumento)
-      .where('numeroDocumento', payload.numeroDocumento)
+      .where('numeroDocumento', numeroDocumento)
       .first()
 
     if (persona) return persona
 
     const usuario = await Usuario.query({ client: trx })
       .where('tipoDocumento', payload.tipoDocumento)
-      .where('numeroDocumento', payload.numeroDocumento)
+      .where('numeroDocumento', numeroDocumento)
       .where('estado', true)
       .first()
 
-    const nombres = payload.nombres ?? usuario?.nombres
-    const apellidos = payload.apellidos ?? usuario?.apellidos
+    const nombres = this.texto(payload.nombres) ?? usuario?.nombres
+    const apellidos = this.texto(payload.apellidos) ?? usuario?.apellidos
 
     if (!nombres || !apellidos) {
       throw new Exception('Indica los nombres y apellidos para asociar este código.', {
@@ -268,7 +290,7 @@ export default class AsistenciaService {
     return Persona.create(
       {
         tipoDocumento: payload.tipoDocumento,
-        numeroDocumento: payload.numeroDocumento,
+        numeroDocumento,
         nombres,
         apellidos,
         estado: true,
@@ -321,6 +343,16 @@ export default class AsistenciaService {
         throw error
       }
     }
+  }
+
+  private texto(valor?: string | null) {
+    if (!valor) return null
+    const limpio = valor
+      .replace(/\0/g, ' ')
+      .replace(/[\u0001-\u001F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return limpio || null
   }
 
   private async recordarDocumento(trx: TransactionClientContract, persona: Persona) {

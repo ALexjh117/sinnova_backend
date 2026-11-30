@@ -49,6 +49,15 @@ function normalizar(valor: string) {
   return valor.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase()
 }
 
+/**
+ * El lector de la puerta cierra cédula, carné y QR con un punto.
+ * Ese punto no hace parte del código. En un PDF417 sí puede ser un byte del documento.
+ */
+function sinSufijoLector(raw: string) {
+  if (raw.includes('\0') || raw.includes('PubDSK_')) return raw
+  return raw.replace(/[\r\n]+$/g, '').replace(/(?:\.[ \t]*)+$/g, '').trimEnd()
+}
+
 function numeroPlano(raw: string) {
   const limpio = raw.replace(/\0/g, '').trim()
   const esNumero =
@@ -108,7 +117,8 @@ function visibleDe(raw: string, cedula: ParsedCedula | null, identidad: boolean)
  * que se busca a la persona. Una cédula estructurada sigue interpretándose
  * como documento. Un carné u otro código no se parte para adivinar la cédula.
  */
-export function interpretarCodigo(raw: string, formato?: string | null): LecturaCodigo {
+export function interpretarCodigo(entrada: string, formato?: string | null): LecturaCodigo {
+  const raw = sinSufijoLector(entrada)
   const contenido = raw.replace(/\0/g, '').trim().slice(0, 2000)
   const cedula = parseLecturaCedula(raw)
   const identidad = raw.includes('PubDSK_') || pareceMrz(raw) || Boolean(cedula?.nombres && cedula?.apellidos)

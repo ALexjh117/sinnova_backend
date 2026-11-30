@@ -1,6 +1,22 @@
 const DOCUMENT = /^\d{6,12}$/;
+function texto(valor) {
+    if (!valor)
+        return null;
+    const limpio = valor
+        .replace(/\0/g, ' ')
+        .replace(/[\u0001-\u001F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return limpio || null;
+}
 function identidad(numeroDocumento, nombres, apellidos, sexo = null, fechaNacimiento = null) {
-    return { numeroDocumento, nombres, apellidos, sexo, fechaNacimiento };
+    return {
+        numeroDocumento: numeroDocumento.replace(/\0/g, '').trim(),
+        nombres: texto(nombres),
+        apellidos: texto(apellidos),
+        sexo: sexo === 'M' || sexo === 'F' ? sexo : null,
+        fechaNacimiento,
+    };
 }
 function namesFromTokens(tokens) {
     if (tokens.length >= 3) {
@@ -19,6 +35,7 @@ function namesFromTokens(tokens) {
 }
 function letterTokens(value) {
     return value
+        .replace(/\0/g, ' ')
         .replace(/<+/g, ' ')
         .split(/\s+/)
         .map((token) => token.trim())

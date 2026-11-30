@@ -1,6 +1,6 @@
 import { Exception } from '@adonisjs/core/exceptions';
 import Usuario from '#models/usuario';
-import { PERMISSIONS } from '#data/permissions';
+import { esAdministrador, esAlcanceGlobal, PERMISSIONS } from '#data/permissions';
 const scopeCache = new WeakMap();
 export function resolveScope(user) {
     let pending = scopeCache.get(user);
@@ -22,7 +22,8 @@ async function loadScope(user) {
         idCformacion: account.idCformacion,
         idRegional: account.centro.idRegional,
         perfilCodigo,
-        isAdmin: perfilCodigo === 'administrador',
+        isAdmin: esAdministrador(perfilCodigo),
+        alcanceGlobal: esAlcanceGlobal(perfilCodigo),
     };
 }
 export function assertCan(scope, action) {

@@ -8,6 +8,16 @@ export type ParsedCedula = {
 
 const DOCUMENT = /^\d{6,12}$/
 
+function texto(valor: string | null) {
+  if (!valor) return null
+  const limpio = valor
+    .replace(/\0/g, ' ')
+    .replace(/[\u0001-\u001F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return limpio || null
+}
+
 function identidad(
   numeroDocumento: string,
   nombres: string | null,
@@ -15,7 +25,13 @@ function identidad(
   sexo: string | null = null,
   fechaNacimiento: string | null = null
 ): ParsedCedula {
-  return { numeroDocumento, nombres, apellidos, sexo, fechaNacimiento }
+  return {
+    numeroDocumento: numeroDocumento.replace(/\0/g, '').trim(),
+    nombres: texto(nombres),
+    apellidos: texto(apellidos),
+    sexo: sexo === 'M' || sexo === 'F' ? sexo : null,
+    fechaNacimiento,
+  }
 }
 
 function namesFromTokens(tokens: string[]): Pick<ParsedCedula, 'nombres' | 'apellidos'> {
@@ -39,6 +55,7 @@ function namesFromTokens(tokens: string[]): Pick<ParsedCedula, 'nombres' | 'apel
 
 function letterTokens(value: string) {
   return value
+    .replace(/\0/g, ' ')
     .replace(/<+/g, ' ')
     .split(/\s+/)
     .map((token) => token.trim())

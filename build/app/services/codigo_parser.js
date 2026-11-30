@@ -37,6 +37,11 @@ export function canonFormato(formato, contenido) {
 function normalizar(valor) {
     return valor.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
 }
+function sinSufijoLector(raw) {
+    if (raw.includes('\0') || raw.includes('PubDSK_'))
+        return raw;
+    return raw.replace(/[\r\n]+$/g, '').replace(/(?:\.[ \t]*)+$/g, '').trimEnd();
+}
 function numeroPlano(raw) {
     const limpio = raw.replace(/\0/g, '').trim();
     const esNumero = /^(?:CC|CE|PA|PPT|TI)[\s:.\-]*[\d\s.\-_/]+$/i.test(limpio) || /^[\d\s.\-_/]+$/.test(limpio);
@@ -85,7 +90,8 @@ function visibleDe(raw, cedula, identidad) {
         return cedula?.numeroDocumento ?? 'Código sin texto';
     return texto.length > 300 ? `${texto.slice(0, 300)}…` : texto;
 }
-export function interpretarCodigo(raw, formato) {
+export function interpretarCodigo(entrada, formato) {
+    const raw = sinSufijoLector(entrada);
     const contenido = raw.replace(/\0/g, '').trim().slice(0, 2000);
     const cedula = parseLecturaCedula(raw);
     const identidad = raw.includes('PubDSK_') || pareceMrz(raw) || Boolean(cedula?.nombres && cedula?.apellidos);

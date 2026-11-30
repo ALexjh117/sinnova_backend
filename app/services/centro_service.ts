@@ -20,7 +20,7 @@ export default class CentroService {
     assertCan(scope, 'centros.ver')
 
     const query = Centro.query().preload('regional').orderBy('nombre', 'asc')
-    if (!scope.isAdmin) {
+    if (!scope.alcanceGlobal) {
       query.where('id', scope.idCformacion)
     } else {
       query.where('estado', true)

@@ -7,7 +7,7 @@ export default class RegionalService {
     async index(scope) {
         assertCan(scope, 'regionales.ver');
         const query = Regional.query().orderBy('nombre', 'asc');
-        if (!scope.isAdmin) {
+        if (!scope.alcanceGlobal) {
             query.where('id', scope.idRegional);
         }
         else {

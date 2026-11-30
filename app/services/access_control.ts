@@ -1,6 +1,6 @@
 import { Exception } from '@adonisjs/core/exceptions'
 import Usuario from '#models/usuario'
-import { PERMISSIONS, type Action, type PerfilCodigo } from '#data/permissions'
+import { esAdministrador, esAlcanceGlobal, PERMISSIONS, type Action, type PerfilCodigo } from '#data/permissions'
 
 export type AccessScope = {
   idUsuario: number
@@ -8,6 +8,7 @@ export type AccessScope = {
   idRegional: number
   perfilCodigo: PerfilCodigo
   isAdmin: boolean
+  alcanceGlobal: boolean
 }
 
 const scopeCache = new WeakMap<Usuario, Promise<AccessScope>>()
@@ -37,7 +38,8 @@ async function loadScope(user: Usuario): Promise<AccessScope> {
     idCformacion: account.idCformacion,
     idRegional: account.centro.idRegional,
     perfilCodigo,
-    isAdmin: perfilCodigo === 'administrador',
+    isAdmin: esAdministrador(perfilCodigo),
+    alcanceGlobal: esAlcanceGlobal(perfilCodigo),
   }
 }
 

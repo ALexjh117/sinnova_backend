@@ -1,4 +1,17 @@
-export const PERFIL_CODIGOS = ['administrador', 'organizador'] as const
+export const PERFIL_CODIGOS = [
+  'administrador',
+  'administrador_general',
+  'administrador_centro',
+  'organizador',
+] as const
+
+export function esAdministrador(codigo: string | null | undefined) {
+  return codigo === 'administrador' || codigo === 'administrador_general' || codigo === 'administrador_centro'
+}
+
+export function esAlcanceGlobal(codigo: string | null | undefined) {
+  return codigo === 'administrador' || codigo === 'administrador_general'
+}
 
 export type PerfilCodigo = (typeof PERFIL_CODIGOS)[number]
 
@@ -32,7 +45,23 @@ const OPERACION: Action[] = [
   'certificados.emitir',
 ]
 
+const CENTRO: Action[] = [
+  'regionales.ver',
+  'centros.ver',
+  'perfiles.ver',
+  'usuarios.ver',
+  'usuarios.gestionar',
+  'eventos.ver',
+  'eventos.gestionar',
+  'asistencias.ver',
+  'asistencias.registrar',
+  'certificados.ver',
+  'certificados.emitir',
+]
+
 export const PERMISSIONS: Record<PerfilCodigo, readonly Action[]> = {
   administrador: ACTIONS,
+  administrador_general: ACTIONS,
+  administrador_centro: CENTRO,
   organizador: OPERACION,
 }
