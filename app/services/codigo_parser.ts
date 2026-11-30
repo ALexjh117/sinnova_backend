@@ -9,6 +9,7 @@ export type LecturaCodigo = {
   numeros: string[]
   cedula: ParsedCedula | null
   esCedulaOpaca: boolean
+  esIlegible: boolean
   puedeCrearPersona: boolean
 }
 
@@ -47,6 +48,28 @@ export function canonFormato(formato: string | null | undefined, contenido: stri
 
 function normalizar(valor: string) {
   return valor.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase()
+}
+
+function pareceBasura(raw: string) {
+  let raros = 0
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0)
+    if (code < 32 && code !== 9 && code !== 10 && code !== 13) {
+      raros++
+      continue
+    }
+    if (code > 126 && !'ÁÉÍÓÚÑáéíóúñ'.includes(ch)) raros++
+  }
+  if (raros >= 8) return true
+  return raros >= 3 && raros / Math.max(raw.length, 1) > 0.12
+}
+
+function nombreReal(valor: string | null | undefined) {
+  if (!valor) return false
+  return (
+    /^[A-Za-zÁÉÍÓÚÑáéíóúñ ]+$/.test(valor) &&
+    valor.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '').length >= 2
+  )
 }
 
 /**
@@ -133,7 +156,8 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
   }
 
   const claves = new Set<string>()
-  const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw)
+  const basura = pareceBasura(raw)
+  const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw) || basura
   const normalizado = normalizar(contenido)
 
   if (!binario && normalizado) {
@@ -147,11 +171,14 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
     agregarClave(claves, `DOC:${numero}`)
   }
 
+  const esIlegible = basura && !cedula
   const clavePrincipal = claves.has(normalizado)
     ? normalizado
     : cedula?.numeroDocumento
       ? `DOC:${cedula.numeroDocumento}`
-      : normalizado.slice(0, 500)
+      : esIlegible
+        ? ''
+        : normalizado.slice(0, 500)
 
   if (clavePrincipal) agregarClave(claves, clavePrincipal)
 
@@ -164,6 +191,7 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
     numeros: [...numeros],
     cedula,
     esCedulaOpaca: (raw.includes('PubDSK_') || pareceMrz(raw)) && !cedula,
-    puedeCrearPersona: Boolean(cedula?.nombres && cedula?.apellidos),
+    esIlegible,
+    puedeCrearPersona: nombreReal(cedula?.nombres) && nombreReal(cedula?.apellidos),
   }
 }

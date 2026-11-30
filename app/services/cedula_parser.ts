@@ -54,13 +54,24 @@ function namesFromTokens(tokens: string[]): Pick<ParsedCedula, 'nombres' | 'apel
   return { apellidos: null, nombres: null }
 }
 
+function esTextoPlano(text: string) {
+  for (const ch of text) {
+    const code = ch.charCodeAt(0)
+    if (code === 9 || code === 10 || code === 13) continue
+    if (code >= 32 && code <= 126) continue
+    if ('ÁÉÍÓÚÑáéíóúñ'.includes(ch)) continue
+    return false
+  }
+  return true
+}
+
 function letterTokens(value: string) {
   return value
     .replace(/\0/g, ' ')
     .replace(/<+/g, ' ')
     .split(/\s+/)
-    .map((token) => token.trim())
-    .filter((token) => /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(token))
+    .map((token) => token.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, ''))
+    .filter((token) => token.length >= 2)
 }
 
 function campo(raw: string, start: number, end: number) {
@@ -248,6 +259,7 @@ export function parseLecturaCedula(raw: string): ParsedCedula | null {
 
   if (text.includes('PubDSK_')) return parsePdf417(text)
   if (pareceMrz(text)) return parseMrz(text)
+  if (!esTextoPlano(text)) return null
 
   if (DOCUMENT.test(text)) return identidad(text, null, null)
 

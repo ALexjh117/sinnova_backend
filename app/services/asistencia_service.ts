@@ -78,6 +78,12 @@ export default class AsistenciaService {
     const evento = await new EventoService().findOwned(scope, eventoId)
     this.assertEnCurso(evento)
     const lectura = interpretarCodigo(payload.lecturaCruda, payload.formato)
+    if (lectura.esIlegible || lectura.esCedulaOpaca) {
+      throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
+        status: 422,
+        code: 'E_VALIDATION',
+      })
+    }
 
     let persona: Persona
     try {
@@ -158,8 +164,8 @@ export default class AsistenciaService {
     }
 
     const lectura = interpretarCodigo(payload.lecturaCruda ?? '', payload.formato)
-    if (lectura.esCedulaOpaca) {
-      throw new Exception('No se pudo leer el número de documento en el código', {
+    if (lectura.esIlegible || lectura.esCedulaOpaca) {
+      throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
         status: 422,
         code: 'E_VALIDATION',
       })
@@ -169,8 +175,8 @@ export default class AsistenciaService {
     if (existente) return existente
 
     if (lectura.puedeCrearPersona && lectura.cedula) {
-      const nombres = this.texto(payload.nombres) ?? this.texto(lectura.cedula.nombres)
-      const apellidos = this.texto(payload.apellidos) ?? this.texto(lectura.cedula.apellidos)
+      const nombres = this.nombrePersona(payload.nombres) ?? this.nombrePersona(lectura.cedula.nombres)
+      const apellidos = this.nombrePersona(payload.apellidos) ?? this.nombrePersona(lectura.cedula.apellidos)
       if (!nombres || !apellidos) {
         throw new Exception('No se pudo leer el nombre en el código', {
           status: 422,
@@ -347,6 +353,13 @@ export default class AsistenciaService {
     }
   }
 
+  private nombrePersona(valor?: string | null) {
+    const limpio = this.texto(valor)
+    if (!limpio || !/^[A-Za-zÁÉÍÓÚÑáéíóúñ ]+$/.test(limpio)) return null
+    const palabras = limpio.split(' ').filter((parte) => parte.length >= 2)
+    return palabras.length > 0 ? palabras.join(' ') : null
+  }
+
   private texto(valor?: string | null) {
     if (!valor) return null
     const limpio = valor
@@ -368,6 +381,7 @@ export default class AsistenciaService {
       numeros: [persona.numeroDocumento],
       cedula: null,
       esCedulaOpaca: false,
+      esIlegible: false,
       puedeCrearPersona: false,
     })
   }
