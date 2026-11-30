@@ -78,7 +78,7 @@ test.group('lectura de cédula', () => {
 0602013M3402144COL1058548013<2
 CHAGUENDO<GONZALEZ<<ALEX<JHOAN`;
         const cedula = parseLecturaCedula(raw);
-        assert.equal(cedula?.numeroDocumento, '42884493');
+        assert.equal(cedula?.numeroDocumento, '1058548013');
         assert.equal(cedula?.apellidos, 'CHAGUENDO GONZALEZ');
         assert.equal(cedula?.nombres, 'ALEX JHOAN');
         assert.equal(cedula?.sexo, 'M');
@@ -94,9 +94,18 @@ CHAGUENDO<GONZALEZ<<ALEX<JHOAN`;
 0602013M3402144COL1058548013<2
 CHAGUENDO GONZALEZ << ALEX JHOAN`;
         const cedula = parseLecturaCedula(raw);
-        assert.equal(cedula?.numeroDocumento, '42884493');
+        assert.equal(cedula?.numeroDocumento, '1058548013');
         assert.equal(cedula?.nombres, 'ALEX JHOAN');
         assert.equal(cedula?.apellidos, 'CHAGUENDO GONZALEZ');
+    });
+    test('usa el NUIP cuando la línea 1 trae ceros de relleno', ({ assert }) => {
+        const raw = `ICCOL000000012305001<<<<<<<<<<
+0403151F3203190COL1234567890<0
+WALTEROS<<LAURA<<<<<<<<<<<`;
+        const cedula = parseLecturaCedula(raw);
+        assert.equal(cedula?.numeroDocumento, '1234567890');
+        assert.equal(cedula?.nombres, 'LAURA');
+        assert.equal(cedula?.apellidos, 'WALTEROS');
     });
 });
 //# sourceMappingURL=cedula_parser.spec.js.map

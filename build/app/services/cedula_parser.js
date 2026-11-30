@@ -195,7 +195,9 @@ function parseMrz(raw) {
     const numeroLinea1 = linea1 ? documentoLimpio(linea1[1].replaceAll('O', '0')) : null;
     const cola = (datos?.[4] ?? '').replaceAll('O', '0').replaceAll('<', '');
     const numeroLinea2 = documentoLimpio(cola.length >= 11 ? cola.slice(0, -1) : cola);
-    const numero = numeroLinea1 ?? numeroLinea2;
+    const numero = numeroLinea2 && (!numeroLinea1 || numeroLinea1.length < 6 || numeroLinea2.length > numeroLinea1.length)
+        ? numeroLinea2
+        : (numeroLinea1 ?? numeroLinea2);
     const apellidos = nombreLimpio(nombresMatch[1]);
     const nombres = nombreLimpio(nombresMatch[2]);
     if (!numero || !apellidos || !nombres)

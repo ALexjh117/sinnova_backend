@@ -240,9 +240,9 @@ function parsePdf417PorNulos(raw: string): ParsedCedula | null {
 
 /**
  * Tres líneas del reverso de la cédula nueva (TD1).
- * El número impreso va en la primera línea, justo después de COL (9 caracteres).
- * La segunda trae fecha, sexo y a veces otro número opcional.
- * Los apellidos y nombres van en la tercera, separados por <<.
+ * Línea 1: número del documento tras COL.
+ * Línea 2: fecha, sexo y NUIP opcional tras COL (el que suele usarse en Colombia).
+ * Línea 3: apellidos << nombres.
  */
 function parseMrz(raw: string): ParsedCedula | null {
   const compact = compactMrz(raw)
@@ -255,7 +255,11 @@ function parseMrz(raw: string): ParsedCedula | null {
   const numeroLinea1 = linea1 ? documentoLimpio(linea1[1].replaceAll('O', '0')) : null
   const cola = (datos?.[4] ?? '').replaceAll('O', '0').replaceAll('<', '')
   const numeroLinea2 = documentoLimpio(cola.length >= 11 ? cola.slice(0, -1) : cola)
-  const numero = numeroLinea1 ?? numeroLinea2
+  // Preferir NUIP de línea 2 cuando la línea 1 quedó muy corta (ceros de relleno).
+  const numero =
+    numeroLinea2 && (!numeroLinea1 || numeroLinea1.length < 6 || numeroLinea2.length > numeroLinea1.length)
+      ? numeroLinea2
+      : (numeroLinea1 ?? numeroLinea2)
 
   const apellidos = nombreLimpio(nombresMatch[1])
   const nombres = nombreLimpio(nombresMatch[2])
