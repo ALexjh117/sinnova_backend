@@ -1,11 +1,10 @@
--- Asistencia sindical
--- PostgreSQL 17
---
--- Crear la base y ejecutar este archivo:
---   createdb -E UTF8 asistencia_sindical
---   psql -d asistencia_sindical -v ON_ERROR_STOP=1 -f schema.sql
+-- SINOVA. Pega este archivo completo en el SQL Editor de Supabase.
+-- La base ya existe y se llama postgres: ahí viven estas tablas.
+-- Vuelve a crear solo las tablas de SINOVA. Lo que haya en ellas se borra.
 
 BEGIN;
+
+SET client_encoding = 'UTF8';
 
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS trigger
@@ -16,6 +15,17 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+DROP TABLE IF EXISTS certificado CASCADE;
+DROP TABLE IF EXISTS asistencia CASCADE;
+DROP TABLE IF EXISTS persona_identificador CASCADE;
+DROP TABLE IF EXISTS evento CASCADE;
+DROP TABLE IF EXISTS auth_access_tokens CASCADE;
+DROP TABLE IF EXISTS usuario CASCADE;
+DROP TABLE IF EXISTS persona CASCADE;
+DROP TABLE IF EXISTS perfil CASCADE;
+DROP TABLE IF EXISTS c_formacion CASCADE;
+DROP TABLE IF EXISTS regional CASCADE;
 
 -- Organización --------------------------------------------------------------
 
