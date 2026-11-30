@@ -113,7 +113,15 @@ function mejorNombre(raw: string) {
   let mejor: RegExpMatchArray | null = null
   let puntaje = 0
 
-  for (const linea of raw.toUpperCase().replace(/[«‹]/g, '<').split(/\r?\n/)) {
+  const normalizado = raw
+    .toUpperCase()
+    .replace(/[«‹]/g, '<')
+    .replace(/[^A-Z0-9<\n\r ]+/g, ' ')
+    .replace(/\s*<\s*<\s*/g, '<<')
+    .replace(/[ \t]+/g, '<')
+    .replace(/<{3,}/g, '<<')
+
+  for (const linea of normalizado.split(/\r?\n/)) {
     for (const match of linea.matchAll(regex)) {
       const letras = (match[1] + match[2]).replace(/</g, '').length
       if (letras > puntaje) {
@@ -124,6 +132,16 @@ function mejorNombre(raw: string) {
   }
 
   return puntaje >= 8 ? mejor : null
+}
+
+/** TD1 colombiano: corrige OCR típico en la cabecera ICCOL / I<COL. */
+function compactMrz(raw: string) {
+  return raw
+    .toUpperCase()
+    .replace(/[«‹]/g, '<')
+    .replace(/[^A-Z0-9<]/g, '')
+    .replace(/ICCO[I1]/g, 'ICCOL')
+    .replace(/I<CO[I1]/g, 'I<COL')
 }
 
 function fechaCorta(yymmdd: string) {
@@ -221,38 +239,63 @@ function parsePdf417PorNulos(raw: string): ParsedCedula | null {
 }
 
 /**
- * Tres líneas del reverso de la cédula nueva. El número de la cédula va en la
- * segunda línea, después de COL. Los apellidos y los nombres van en la tercera.
+ * Tres líneas del reverso de la cédula nueva (TD1).
+ * El número impreso va en la primera línea, justo después de COL (9 caracteres).
+ * La segunda trae fecha, sexo y a veces otro número opcional.
+ * Los apellidos y nombres van en la tercera, separados por <<.
  */
 function parseMrz(raw: string): ParsedCedula | null {
-  const compact = raw
-    .toUpperCase()
-    .replace(/[«‹]/g, '<')
-    .replace(/[^A-Z0-9<]/g, '')
-
-  const datos = compact.match(/(\d{6})[0-9O]([MF<])(\d{6})[0-9O][A-Z0]{3}([0-9O<]{6,})/)
+  const compact = compactMrz(raw)
   const nombresMatch = mejorNombre(raw)
-  if (!datos || !nombresMatch) return null
+  if (!nombresMatch) return null
 
-  const cola = datos[4].replaceAll('O', '0')
-  const numero = documentoLimpio(cola.length >= 12 ? cola.slice(0, -1) : cola)
+  const linea1 = compact.match(/I[C<]COL([0-9O]{6,9})/)
+  const datos = compact.match(/(\d{6})[0-9O]([MF<])(\d{6})[0-9O]COL([0-9O<]{6,})/)
+
+  const numeroLinea1 = linea1 ? documentoLimpio(linea1[1].replaceAll('O', '0')) : null
+  const cola = (datos?.[4] ?? '').replaceAll('O', '0').replaceAll('<', '')
+  const numeroLinea2 = documentoLimpio(cola.length >= 11 ? cola.slice(0, -1) : cola)
+  const numero = numeroLinea1 ?? numeroLinea2
+
   const apellidos = nombreLimpio(nombresMatch[1])
   const nombres = nombreLimpio(nombresMatch[2])
   if (!numero || !apellidos || !nombres) return null
 
-  const sexo = datos[2]
+  const sexo = datos?.[2]
   return identidad(
     numero,
     nombres,
     apellidos,
     sexo === 'M' || sexo === 'F' ? sexo : null,
-    fechaCorta(datos[1])
+    datos ? fechaCorta(datos[1]) : null
   )
 }
 
 export function pareceMrz(raw: string) {
-  const compact = raw.toUpperCase().replace(/[^A-Z0-9<]/g, '')
-  return compact.includes('ICCOL') || (compact.includes('<<') && /\d{6}\d[MF<]\d{6}/.test(compact))
+  const compact = compactMrz(raw)
+  return (
+    compact.includes('ICCOL') ||
+    compact.includes('I<COL') ||
+    (compact.includes('<<') && /\d{6}\d[MF<]\d{6}/.test(compact))
+  )
+}
+
+/** Números útiles del MRZ para buscar persona (línea 1 y opcional de línea 2). */
+export function numerosMrz(raw: string) {
+  const compact = compactMrz(raw)
+  const hallados = new Set<string>()
+  const linea1 = compact.match(/I[C<]COL([0-9O]{6,9})/)
+  if (linea1) {
+    const numero = documentoLimpio(linea1[1].replaceAll('O', '0'))
+    if (numero) hallados.add(numero)
+  }
+  const datos = compact.match(/(\d{6})[0-9O]([MF<])(\d{6})[0-9O]COL([0-9O<]{6,})/)
+  if (datos) {
+    const cola = datos[4].replaceAll('O', '0').replaceAll('<', '')
+    const numero = documentoLimpio(cola.length >= 11 ? cola.slice(0, -1) : cola)
+    if (numero) hallados.add(numero)
+  }
+  return [...hallados]
 }
 
 /**

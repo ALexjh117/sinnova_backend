@@ -88,4 +88,34 @@ test.group('lectura de cédula', () => {
     assert.include(lectura.numeros, '1088123456')
     assert.include(lectura.claves, '1088123456')
   })
+
+  test('lee la cédula nueva por las tres líneas MRZ', ({ assert }) => {
+    const raw = `ICCOL042884493611001<<<<<<<<<<<
+0602013M3402144COL1058548013<2
+CHAGUENDO<GONZALEZ<<ALEX<JHOAN`
+
+    const cedula = parseLecturaCedula(raw)
+    assert.equal(cedula?.numeroDocumento, '42884493')
+    assert.equal(cedula?.apellidos, 'CHAGUENDO GONZALEZ')
+    assert.equal(cedula?.nombres, 'ALEX JHOAN')
+    assert.equal(cedula?.sexo, 'M')
+    assert.equal(cedula?.fechaNacimiento, '2006-02-01')
+
+    const lectura = interpretarCodigo(raw, 'MRZ')
+    assert.isTrue(lectura.puedeCrearPersona)
+    assert.isFalse(lectura.esCedulaOpaca)
+    assert.include(lectura.numeros, '42884493')
+    assert.include(lectura.numeros, '1058548013')
+  })
+
+  test('tolera OCR imperfecto del MRZ', ({ assert }) => {
+    const raw = `ICCOI042884493611001<<<<<<<<<<
+0602013M3402144COL1058548013<2
+CHAGUENDO GONZALEZ << ALEX JHOAN`
+
+    const cedula = parseLecturaCedula(raw)
+    assert.equal(cedula?.numeroDocumento, '42884493')
+    assert.equal(cedula?.nombres, 'ALEX JHOAN')
+    assert.equal(cedula?.apellidos, 'CHAGUENDO GONZALEZ')
+  })
 })

@@ -1,4 +1,4 @@
-import { pareceMrz, parseLecturaCedula } from '#services/cedula_parser';
+import { numerosMrz, pareceMrz, parseLecturaCedula } from '#services/cedula_parser';
 const ALIAS = {
     PDF417: 'PDF417',
     QRCODE: 'QR_CODE',
@@ -120,6 +120,10 @@ export function interpretarCodigo(entrada, formato) {
     const numeros = new Set();
     if (identidad && cedula?.numeroDocumento)
         numeros.add(cedula.numeroDocumento);
+    if (pareceMrz(raw)) {
+        for (const numero of numerosMrz(raw))
+            numeros.add(numero);
+    }
     if (plano) {
         numeros.add(plano);
         const compacto = contenido.replace(/^(?:CC|CE|PA|PPT|TI)[\s:.\-]*/i, '').replace(/[^\d]/g, '');

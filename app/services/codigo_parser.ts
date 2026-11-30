@@ -1,4 +1,4 @@
-import { pareceMrz, parseLecturaCedula, type ParsedCedula } from '#services/cedula_parser'
+import { numerosMrz, pareceMrz, parseLecturaCedula, type ParsedCedula } from '#services/cedula_parser'
 
 export type LecturaCodigo = {
   formato: string
@@ -149,6 +149,9 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
   const numeros = new Set<string>()
 
   if (identidad && cedula?.numeroDocumento) numeros.add(cedula.numeroDocumento)
+  if (pareceMrz(raw)) {
+    for (const numero of numerosMrz(raw)) numeros.add(numero)
+  }
   if (plano) {
     numeros.add(plano)
     const compacto = contenido.replace(/^(?:CC|CE|PA|PPT|TI)[\s:.\-]*/i, '').replace(/[^\d]/g, '')
