@@ -165,6 +165,8 @@ function parsePdf417(raw: string): ParsedCedula | null {
 
 function parsePdf417Fijo(raw: string, mark: number): ParsedCedula | null {
   const numero = documentoLimpio(campo(raw, mark + 24, mark + 34))
+  if (!numero) return null
+
   const apellido1 = nombreLimpio(campo(raw, mark + 34, mark + 56))
   const apellido2 = nombreLimpio(campo(raw, mark + 57, mark + 80))
   const nombre1 = nombreLimpio(campo(raw, mark + 80, mark + 103))
@@ -176,12 +178,10 @@ function parsePdf417Fijo(raw: string, mark: number): ParsedCedula | null {
     campo(raw, mark + 134, mark + 136)
   )
 
-  if (!numero || !apellido1 || !nombre1) return null
-
   return identidad(
     numero,
-    [nombre1, nombre2].filter(Boolean).join(' '),
-    [apellido1, apellido2].filter(Boolean).join(' '),
+    [nombre1, nombre2].filter(Boolean).join(' ') || null,
+    [apellido1, apellido2].filter(Boolean).join(' ') || null,
     sexo === 'M' || sexo === 'F' ? sexo : null,
     nacimiento
   )
@@ -192,19 +192,25 @@ function parsePdf417PorNulos(raw: string): ParsedCedula | null {
     .split(/\0+/)
     .map((parte) => parte.trim())
     .filter(Boolean)
-  const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte))
+  const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte) || /^\d{6,12}$/.test(parte))
   if (indice < 0) return null
 
   const bloque = partes[indice]
   const corte = bloque.search(/[A-Za-zÁÉÍÓÚÑ]/)
-  const numero = documentoLimpio(bloque.slice(0, corte))
-  const apellido1 = nombreLimpio(bloque.slice(corte))
+  const numero =
+    corte >= 0 ? documentoLimpio(bloque.slice(0, corte)) : documentoLimpio(bloque)
+  if (!numero) return null
+
+  const apellido1 = corte >= 0 ? nombreLimpio(bloque.slice(corte)) : ''
   const siguientes = partes.slice(indice + 1)
   const colaIndice = siguientes.findIndex((parte) => esColaPdf417(parte))
   const nombres = (colaIndice < 0 ? siguientes : siguientes.slice(0, colaIndice))
     .map((parte) => nombreLimpio(parte))
     .filter(Boolean)
-  if (!numero || !apellido1 || nombres.length === 0) return null
+
+  if (!apellido1 || nombres.length === 0) {
+    return identidad(numero, null, apellido1 || null)
+  }
 
   const cola = colaIndice < 0 ? '' : siguientes[colaIndice]
   const { sexo, fechaNacimiento } = datosColaPdf417(cola)

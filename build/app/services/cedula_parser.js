@@ -34,13 +34,26 @@ function namesFromTokens(tokens) {
     }
     return { apellidos: null, nombres: null };
 }
+function esTextoPlano(text) {
+    for (const ch of text) {
+        const code = ch.charCodeAt(0);
+        if (code === 9 || code === 10 || code === 13)
+            continue;
+        if (code >= 32 && code <= 126)
+            continue;
+        if ('ÁÉÍÓÚÑáéíóúñ'.includes(ch))
+            continue;
+        return false;
+    }
+    return true;
+}
 function letterTokens(value) {
     return value
         .replace(/\0/g, ' ')
         .replace(/<+/g, ' ')
         .split(/\s+/)
-        .map((token) => token.trim())
-        .filter((token) => /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(token));
+        .map((token) => token.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, ''))
+        .filter((token) => token.length >= 2);
 }
 function campo(raw, start, end) {
     return raw
@@ -119,35 +132,38 @@ function parsePdf417(raw) {
 }
 function parsePdf417Fijo(raw, mark) {
     const numero = documentoLimpio(campo(raw, mark + 24, mark + 34));
+    if (!numero)
+        return null;
     const apellido1 = nombreLimpio(campo(raw, mark + 34, mark + 56));
     const apellido2 = nombreLimpio(campo(raw, mark + 57, mark + 80));
     const nombre1 = nombreLimpio(campo(raw, mark + 80, mark + 103));
     const nombre2 = nombreLimpio(campo(raw, mark + 103, mark + 126));
     const sexo = campo(raw, mark + 127, mark + 128);
     const nacimiento = fechaIso(campo(raw, mark + 128, mark + 132), campo(raw, mark + 132, mark + 134), campo(raw, mark + 134, mark + 136));
-    if (!numero || !apellido1 || !nombre1)
-        return null;
-    return identidad(numero, [nombre1, nombre2].filter(Boolean).join(' '), [apellido1, apellido2].filter(Boolean).join(' '), sexo === 'M' || sexo === 'F' ? sexo : null, nacimiento);
+    return identidad(numero, [nombre1, nombre2].filter(Boolean).join(' ') || null, [apellido1, apellido2].filter(Boolean).join(' ') || null, sexo === 'M' || sexo === 'F' ? sexo : null, nacimiento);
 }
 function parsePdf417PorNulos(raw) {
     const partes = raw
         .split(/\0+/)
         .map((parte) => parte.trim())
         .filter(Boolean);
-    const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte));
+    const indice = partes.findIndex((parte) => /\d{6,12}[A-Za-zÁÉÍÓÚÑ]/.test(parte) || /^\d{6,12}$/.test(parte));
     if (indice < 0)
         return null;
     const bloque = partes[indice];
     const corte = bloque.search(/[A-Za-zÁÉÍÓÚÑ]/);
-    const numero = documentoLimpio(bloque.slice(0, corte));
-    const apellido1 = nombreLimpio(bloque.slice(corte));
+    const numero = corte >= 0 ? documentoLimpio(bloque.slice(0, corte)) : documentoLimpio(bloque);
+    if (!numero)
+        return null;
+    const apellido1 = corte >= 0 ? nombreLimpio(bloque.slice(corte)) : '';
     const siguientes = partes.slice(indice + 1);
     const colaIndice = siguientes.findIndex((parte) => esColaPdf417(parte));
     const nombres = (colaIndice < 0 ? siguientes : siguientes.slice(0, colaIndice))
         .map((parte) => nombreLimpio(parte))
         .filter(Boolean);
-    if (!numero || !apellido1 || nombres.length === 0)
-        return null;
+    if (!apellido1 || nombres.length === 0) {
+        return identidad(numero, null, apellido1 || null);
+    }
     const cola = colaIndice < 0 ? '' : siguientes[colaIndice];
     const { sexo, fechaNacimiento } = datosColaPdf417(cola);
     const apellido2 = nombres.length > 1 ? nombres[0] : '';
@@ -184,6 +200,8 @@ export function parseLecturaCedula(raw) {
         return parsePdf417(text);
     if (pareceMrz(text))
         return parseMrz(text);
+    if (!esTextoPlano(text))
+        return null;
     if (DOCUMENT.test(text))
         return identidad(text, null, null);
     const parts = text

@@ -37,6 +37,27 @@ export function canonFormato(formato, contenido) {
 function normalizar(valor) {
     return valor.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
 }
+function pareceBasura(raw) {
+    let raros = 0;
+    for (const ch of raw) {
+        const code = ch.charCodeAt(0);
+        if (code < 32 && code !== 9 && code !== 10 && code !== 13) {
+            raros++;
+            continue;
+        }
+        if (code > 126 && !'ÁÉÍÓÚÑáéíóúñ'.includes(ch))
+            raros++;
+    }
+    if (raros >= 8)
+        return true;
+    return raros >= 3 && raros / Math.max(raw.length, 1) > 0.12;
+}
+function nombreReal(valor) {
+    if (!valor)
+        return false;
+    return (/^[A-Za-zÁÉÍÓÚÑáéíóúñ ]+$/.test(valor) &&
+        valor.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '').length >= 2);
+}
 function sinSufijoLector(raw) {
     if (raw.includes('\0') || raw.includes('PubDSK_'))
         return raw;
@@ -106,7 +127,8 @@ export function interpretarCodigo(entrada, formato) {
             numeros.add(compacto);
     }
     const claves = new Set();
-    const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw);
+    const basura = pareceBasura(raw);
+    const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw) || basura;
     const normalizado = normalizar(contenido);
     if (!binario && normalizado) {
         agregarClave(claves, normalizado);
@@ -117,11 +139,14 @@ export function interpretarCodigo(entrada, formato) {
         agregarClave(claves, numero);
         agregarClave(claves, `DOC:${numero}`);
     }
+    const esIlegible = basura && !cedula;
     const clavePrincipal = claves.has(normalizado)
         ? normalizado
         : cedula?.numeroDocumento
             ? `DOC:${cedula.numeroDocumento}`
-            : normalizado.slice(0, 500);
+            : esIlegible
+                ? ''
+                : normalizado.slice(0, 500);
     if (clavePrincipal)
         agregarClave(claves, clavePrincipal);
     return {
@@ -133,7 +158,8 @@ export function interpretarCodigo(entrada, formato) {
         numeros: [...numeros],
         cedula,
         esCedulaOpaca: (raw.includes('PubDSK_') || pareceMrz(raw)) && !cedula,
-        puedeCrearPersona: Boolean(cedula?.nombres && cedula?.apellidos),
+        esIlegible,
+        puedeCrearPersona: nombreReal(cedula?.nombres) && nombreReal(cedula?.apellidos),
     };
 }
 //# sourceMappingURL=codigo_parser.js.map

@@ -54,6 +54,12 @@ export default class AsistenciaService {
         const evento = await new EventoService().findOwned(scope, eventoId);
         this.assertEnCurso(evento);
         const lectura = interpretarCodigo(payload.lecturaCruda, payload.formato);
+        if (lectura.esIlegible || (lectura.esCedulaOpaca && lectura.numeros.length === 0)) {
+            throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
+                status: 422,
+                code: 'E_VALIDATION',
+            });
+        }
         let persona;
         try {
             persona = await db.transaction(async (trx) => {
@@ -118,8 +124,8 @@ export default class AsistenciaService {
             });
         }
         const lectura = interpretarCodigo(payload.lecturaCruda ?? '', payload.formato);
-        if (lectura.esCedulaOpaca) {
-            throw new Exception('No se pudo leer el número de documento en el código', {
+        if (lectura.esIlegible || (lectura.esCedulaOpaca && lectura.numeros.length === 0)) {
+            throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
                 status: 422,
                 code: 'E_VALIDATION',
             });
@@ -127,9 +133,15 @@ export default class AsistenciaService {
         const existente = await this.buscarPersona(trx, lectura);
         if (existente)
             return existente;
+        if (lectura.esCedulaOpaca) {
+            throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
+                status: 422,
+                code: 'E_VALIDATION',
+            });
+        }
         if (lectura.puedeCrearPersona && lectura.cedula) {
-            const nombres = this.texto(payload.nombres) ?? this.texto(lectura.cedula.nombres);
-            const apellidos = this.texto(payload.apellidos) ?? this.texto(lectura.cedula.apellidos);
+            const nombres = this.nombrePersona(payload.nombres) ?? this.nombrePersona(lectura.cedula.nombres);
+            const apellidos = this.nombrePersona(payload.apellidos) ?? this.nombrePersona(lectura.cedula.apellidos);
             if (!nombres || !apellidos) {
                 throw new Exception('No se pudo leer el nombre en el código', {
                     status: 422,
@@ -266,6 +278,13 @@ export default class AsistenciaService {
             }
         }
     }
+    nombrePersona(valor) {
+        const limpio = this.texto(valor);
+        if (!limpio || !/^[A-Za-zÁÉÍÓÚÑáéíóúñ ]+$/.test(limpio))
+            return null;
+        const palabras = limpio.split(' ').filter((parte) => parte.length >= 2);
+        return palabras.length > 0 ? palabras.join(' ') : null;
+    }
     texto(valor) {
         if (!valor)
             return null;
@@ -287,6 +306,7 @@ export default class AsistenciaService {
             numeros: [persona.numeroDocumento],
             cedula: null,
             esCedulaOpaca: false,
+            esIlegible: false,
             puedeCrearPersona: false,
         });
     }

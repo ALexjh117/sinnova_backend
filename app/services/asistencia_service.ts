@@ -78,7 +78,7 @@ export default class AsistenciaService {
     const evento = await new EventoService().findOwned(scope, eventoId)
     this.assertEnCurso(evento)
     const lectura = interpretarCodigo(payload.lecturaCruda, payload.formato)
-    if (lectura.esIlegible || lectura.esCedulaOpaca) {
+    if (lectura.esIlegible || (lectura.esCedulaOpaca && lectura.numeros.length === 0)) {
       throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
         status: 422,
         code: 'E_VALIDATION',
@@ -164,7 +164,7 @@ export default class AsistenciaService {
     }
 
     const lectura = interpretarCodigo(payload.lecturaCruda ?? '', payload.formato)
-    if (lectura.esIlegible || lectura.esCedulaOpaca) {
+    if (lectura.esIlegible || (lectura.esCedulaOpaca && lectura.numeros.length === 0)) {
       throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
         status: 422,
         code: 'E_VALIDATION',
@@ -173,6 +173,13 @@ export default class AsistenciaService {
 
     const existente = await this.buscarPersona(trx, lectura)
     if (existente) return existente
+
+    if (lectura.esCedulaOpaca) {
+      throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
+        status: 422,
+        code: 'E_VALIDATION',
+      })
+    }
 
     if (lectura.puedeCrearPersona && lectura.cedula) {
       const nombres = this.nombrePersona(payload.nombres) ?? this.nombrePersona(lectura.cedula.nombres)
