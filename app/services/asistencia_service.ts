@@ -178,16 +178,18 @@ export default class AsistenciaService {
         })
       }
 
+      const nacimiento = lectura.cedula.fechaNacimiento
+        ? DateTime.fromISO(lectura.cedula.fechaNacimiento)
+        : null
+
       return Persona.create(
         {
           tipoDocumento: payload.tipoDocumento ?? 'CC',
-          numeroDocumento: lectura.cedula.numeroDocumento.replace(/\0/g, '').trim(),
+          numeroDocumento: lectura.cedula.numeroDocumento.replace(/\0/g, '').trim().slice(0, 20),
           nombres,
           apellidos,
           sexo: lectura.cedula.sexo === 'M' || lectura.cedula.sexo === 'F' ? lectura.cedula.sexo : null,
-          fechaNacimiento: lectura.cedula.fechaNacimiento
-            ? DateTime.fromISO(lectura.cedula.fechaNacimiento)
-            : null,
+          fechaNacimiento: nacimiento?.isValid ? nacimiento : null,
           estado: true,
         },
         { client: trx }
@@ -263,7 +265,7 @@ export default class AsistenciaService {
       apellidos?: string
     }
   ) {
-    const numeroDocumento = payload.numeroDocumento.replace(/\0/g, '').trim()
+    const numeroDocumento = payload.numeroDocumento.replace(/\0/g, '').trim().slice(0, 20)
     const persona = await Persona.query({ client: trx })
       .where('tipoDocumento', payload.tipoDocumento)
       .where('numeroDocumento', numeroDocumento)
@@ -352,6 +354,7 @@ export default class AsistenciaService {
       .replace(/[\u0001-\u001F]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
+      .slice(0, 120)
     return limpio || null
   }
 

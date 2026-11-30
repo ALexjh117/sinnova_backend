@@ -25,6 +25,20 @@ export function rethrowDatabaseError(
     })
   }
 
+  if (code === '22001') {
+    throw new Exception('El nombre o el documento supera el tamaño permitido', {
+      status: 422,
+      code: 'E_VALIDATION',
+    })
+  }
+
+  if (code === '22021' || code === '54000') {
+    throw new Exception('El código contiene caracteres que no se pueden guardar', {
+      status: 422,
+      code: 'E_VALIDATION',
+    })
+  }
+
   throw error instanceof Exception
     ? error
     : new Exception(fallbackMessage, { status: 500, code: 'E_DATABASE_ERROR' })

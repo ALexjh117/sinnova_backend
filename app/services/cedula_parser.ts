@@ -15,6 +15,7 @@ function texto(valor: string | null) {
     .replace(/[\u0001-\u001F]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .slice(0, 120)
   return limpio || null
 }
 
@@ -89,6 +90,10 @@ function fechaIso(anio: string, mes: string, dia: string) {
   const month = Number(mes)
   const day = Number(dia)
   if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null
+  const fecha = new Date(Date.UTC(year, month - 1, day))
+  if (fecha.getUTCFullYear() !== year || fecha.getUTCMonth() !== month - 1 || fecha.getUTCDate() !== day) {
+    return null
+  }
   return `${anio}-${mes}-${dia}`
 }
 
