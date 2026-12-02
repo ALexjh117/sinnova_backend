@@ -268,6 +268,58 @@ export interface Registry {
       rawResponse: ExtractRawResponse<unknown>
     }
   }
+  'afiliados.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/afiliados'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'afiliados.store': {
+    methods: ["POST"]
+    pattern: '/api/v1/afiliados'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'afiliados.importar': {
+    methods: ["POST"]
+    pattern: '/api/v1/afiliados/importar'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'afiliados.update': {
+    methods: ["PATCH"]
+    pattern: '/api/v1/afiliados/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
   'eventos.index': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/eventos'
@@ -336,6 +388,19 @@ export interface Registry {
   'asistencias.index': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/eventos/:id/asistencias'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'asistencias.asociar': {
+    methods: ["POST"]
+    pattern: '/api/v1/eventos/:id/asistencias/asociar'
     types: {
       body: {}
       paramsTuple: [ParamValue]

@@ -5,6 +5,7 @@
 
 /// <reference path="./manifest.d.ts" />
 import type { InferData, InferVariants } from '@adonisjs/core/types/transformers'
+import type AfiliadoTransformer from '#transformers/afiliado_transformer'
 import type AsistenciaTransformer from '#transformers/asistencia_transformer'
 import type CentroTransformer from '#transformers/centro_transformer'
 import type CertificadoTransformer from '#transformers/certificado_transformer'
@@ -15,6 +16,10 @@ import type RegionalTransformer from '#transformers/regional_transformer'
 import type UsuarioTransformer from '#transformers/usuario_transformer'
 
 export namespace Data {
+  export type Afiliado = InferData<AfiliadoTransformer>
+  export namespace Afiliado {
+    export type Variants = InferVariants<AfiliadoTransformer>
+  }
   export type Asistencia = InferData<AsistenciaTransformer>
   export namespace Asistencia {
     export type Variants = InferVariants<AsistenciaTransformer>

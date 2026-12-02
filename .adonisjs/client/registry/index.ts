@@ -128,6 +128,30 @@ const routes = {
     tokens: [[0,"api"],[0,"v1"],[0,"usuarios"],[1,"id"]],
     types: placeholder as Registry['usuarios.update']['types'],
   },
+  'afiliados.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/afiliados',
+    tokens: [[0,"api"],[0,"v1"],[0,"afiliados"]],
+    types: placeholder as Registry['afiliados.index']['types'],
+  },
+  'afiliados.store': {
+    methods: ["POST"],
+    pattern: '/api/v1/afiliados',
+    tokens: [[0,"api"],[0,"v1"],[0,"afiliados"]],
+    types: placeholder as Registry['afiliados.store']['types'],
+  },
+  'afiliados.importar': {
+    methods: ["POST"],
+    pattern: '/api/v1/afiliados/importar',
+    tokens: [[0,"api"],[0,"v1"],[0,"afiliados"],[0,"importar"]],
+    types: placeholder as Registry['afiliados.importar']['types'],
+  },
+  'afiliados.update': {
+    methods: ["PATCH"],
+    pattern: '/api/v1/afiliados/:id',
+    tokens: [[0,"api"],[0,"v1"],[0,"afiliados"],[1,"id"]],
+    types: placeholder as Registry['afiliados.update']['types'],
+  },
   'eventos.index': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/eventos',
@@ -163,6 +187,12 @@ const routes = {
     pattern: '/api/v1/eventos/:id/asistencias',
     tokens: [[0,"api"],[0,"v1"],[0,"eventos"],[1,"id"],[0,"asistencias"]],
     types: placeholder as Registry['asistencias.index']['types'],
+  },
+  'asistencias.asociar': {
+    methods: ["POST"],
+    pattern: '/api/v1/eventos/:id/asistencias/asociar',
+    tokens: [[0,"api"],[0,"v1"],[0,"eventos"],[1,"id"],[0,"asistencias"],[0,"asociar"]],
+    types: placeholder as Registry['asistencias.asociar']['types'],
   },
   'asistencias.store': {
     methods: ["POST"],

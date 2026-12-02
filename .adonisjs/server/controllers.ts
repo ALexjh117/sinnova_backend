@@ -5,6 +5,7 @@
 
 export const controllers = {
   AccessTokens: () => import('#controllers/access_tokens_controller'),
+  Afiliados: () => import('#controllers/afiliados_controller'),
   Asistencias: () => import('#controllers/asistencias_controller'),
   Centros: () => import('#controllers/centros_controller'),
   Certificados: () => import('#controllers/certificados_controller'),

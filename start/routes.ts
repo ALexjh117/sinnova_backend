@@ -1,6 +1,7 @@
 import { middleware } from '#start/kernel'
 import router from '@adonisjs/core/services/router'
 import AccessTokensController from '#controllers/access_tokens_controller'
+import AfiliadosController from '#controllers/afiliados_controller'
 import AsistenciasController from '#controllers/asistencias_controller'
 import CentrosController from '#controllers/centros_controller'
 import CertificadosController from '#controllers/certificados_controller'
@@ -76,6 +77,11 @@ router
       .prefix('usuarios')
       .as('usuarios')
       .use(middleware.admin())
+
+    router.get('afiliados', [AfiliadosController, 'index']).as('afiliados.index')
+    router.post('afiliados', [AfiliadosController, 'store']).as('afiliados.store')
+    router.post('afiliados/importar', [AfiliadosController, 'importar']).as('afiliados.importar')
+    router.patch('afiliados/:id', [AfiliadosController, 'update']).as('afiliados.update')
 
     router.get('eventos', [EventosController, 'index']).as('eventos.index')
     router.post('eventos', [EventosController, 'store']).as('eventos.store')

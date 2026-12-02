@@ -24,20 +24,8 @@ export const registrarAsistenciaValidator = vine.create({
     .maxLength(20)
     .optional()
     .requiredWhen('metodo', '=', 'manual'),
-  nombres: vine
-    .string()
-    .trim()
-    .minLength(1)
-    .maxLength(120)
-    .optional()
-    .requiredWhen('metodo', '=', 'manual'),
-  apellidos: vine
-    .string()
-    .trim()
-    .minLength(1)
-    .maxLength(120)
-    .optional()
-    .requiredWhen('metodo', '=', 'manual'),
+  nombres: vine.string().trim().minLength(1).maxLength(120).optional(),
+  apellidos: vine.string().trim().minLength(1).maxLength(120).optional(),
 })
 
 export const asociarAsistenciaValidator = vine.create({

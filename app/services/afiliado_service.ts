@@ -1,0 +1,456 @@
+import { Exception } from '@adonisjs/core/exceptions'
+import ExcelJS from 'exceljs'
+import { readFile } from 'node:fs/promises'
+import Afiliado from '#models/afiliado'
+import Centro from '#models/centro'
+import { assertCan, type AccessScope } from '#services/access_control'
+import { rethrowDatabaseError } from '#services/database_error'
+import { resolvePage } from '#services/pagination'
+
+type SaveAfiliado = {
+  idCformacion?: number
+  tipoDocumento: string
+  numeroDocumento: string
+  nombres: string
+  apellidos: string
+  genero?: string
+  correo?: string
+  telefono?: string
+  cargo?: string
+  centroNombre?: string | null
+}
+
+type UpdateAfiliado = {
+  tipoDocumento?: string
+  numeroDocumento?: string
+  nombres?: string
+  apellidos?: string
+  genero?: string
+  correo?: string
+  telefono?: string
+  cargo?: string
+  estado?: boolean
+}
+
+type ImportResult = {
+  creados: number
+  actualizados: number
+  omitidos: number
+  totalFilas: number
+}
+
+type FilaExcel = {
+  apellidos: string
+  nombres: string
+  genero: string | null
+  numeroDocumento: string
+  correo: string | null
+  telefono: string | null
+  centroNombre: string | null
+  cargo: string | null
+}
+
+export default class AfiliadoService {
+  async index(
+    scope: AccessScope,
+    filters: {
+      page?: number
+      perPage?: number
+      q?: string
+      idCformacion?: number
+      incluirInactivos?: boolean
+    } = {}
+  ) {
+    assertCan(scope, 'afiliados.ver')
+    const paging = resolvePage(filters.page, filters.perPage)
+    const idCformacion = this.resolveCentroFiltro(scope, filters.idCformacion)
+
+    const query = Afiliado.query().preload('centro').orderBy('apellidos', 'asc').orderBy('nombres', 'asc')
+
+    if (idCformacion) {
+      query.where('idCformacion', idCformacion)
+    }
+
+    if (!filters.incluirInactivos) {
+      query.where('estado', true)
+    }
+
+    if (filters.q) {
+      const term = `%${filters.q.trim()}%`
+      query.where((builder) => {
+        builder
+          .whereILike('nombres', term)
+          .orWhereILike('apellidos', term)
+          .orWhereILike('numeroDocumento', term)
+      })
+    }
+
+    return query.paginate(paging.page, paging.perPage)
+  }
+
+  async store(scope: AccessScope, payload: SaveAfiliado) {
+    assertCan(scope, 'afiliados.gestionar')
+    const centro = await this.resolveCentroEscritura(scope, payload.idCformacion)
+
+    try {
+      const afiliado = await Afiliado.create({
+        idCformacion: centro.id,
+        tipoDocumento: payload.tipoDocumento,
+        numeroDocumento: this.normalizarDocumento(payload.numeroDocumento),
+        nombres: this.texto(payload.nombres)!,
+        apellidos: this.texto(payload.apellidos)!,
+        genero: this.texto(payload.genero),
+        correo: this.texto(payload.correo)?.toLowerCase() ?? null,
+        telefono: this.texto(payload.telefono),
+        cargo: this.texto(payload.cargo),
+        centroNombre: this.texto(payload.centroNombre) ?? centro.nombre,
+        estado: true,
+      })
+      await afiliado.load('centro')
+      return afiliado
+    } catch (error) {
+      rethrowDatabaseError(
+        error,
+        'No se pudo crear el afiliado',
+        'Ya existe un afiliado con ese documento'
+      )
+    }
+  }
+
+  async update(scope: AccessScope, id: number, payload: UpdateAfiliado) {
+    assertCan(scope, 'afiliados.gestionar')
+    const afiliado = await this.findOwned(scope, id)
+
+    if (payload.estado === false && !afiliado.estado) {
+      throw new Exception('El afiliado ya está inactivo', { status: 409, code: 'E_CONFLICT' })
+    }
+
+    afiliado.merge({
+      tipoDocumento: payload.tipoDocumento ?? afiliado.tipoDocumento,
+      numeroDocumento: payload.numeroDocumento
+        ? this.normalizarDocumento(payload.numeroDocumento)
+        : afiliado.numeroDocumento,
+      nombres: this.texto(payload.nombres) ?? afiliado.nombres,
+      apellidos: this.texto(payload.apellidos) ?? afiliado.apellidos,
+      genero: payload.genero !== undefined ? this.texto(payload.genero) : afiliado.genero,
+      correo: payload.correo !== undefined ? this.texto(payload.correo)?.toLowerCase() ?? null : afiliado.correo,
+      telefono: payload.telefono !== undefined ? this.texto(payload.telefono) : afiliado.telefono,
+      cargo: payload.cargo !== undefined ? this.texto(payload.cargo) : afiliado.cargo,
+      estado: payload.estado ?? afiliado.estado,
+    })
+
+    try {
+      await afiliado.save()
+    } catch (error) {
+      rethrowDatabaseError(
+        error,
+        'No se pudo actualizar el afiliado',
+        'Ya existe un afiliado con ese documento'
+      )
+    }
+
+    await afiliado.load('centro')
+    return afiliado
+  }
+
+  async importar(
+    scope: AccessScope,
+    filePath: string,
+    idCformacion?: number
+  ): Promise<ImportResult> {
+    assertCan(scope, 'afiliados.gestionar')
+    const centroDestino = await this.resolveCentroEscritura(scope, idCformacion)
+    const centros = await this.centrosVisibles(scope)
+    const filas = await this.leerExcel(filePath)
+
+    let creados = 0
+    let actualizados = 0
+    let omitidos = 0
+
+    for (const fila of filas) {
+      const centro = this.resolverCentroFila(fila.centroNombre, centros, centroDestino, scope)
+      if (!centro) {
+        omitidos += 1
+        continue
+      }
+
+      const numeroDocumento = this.normalizarDocumento(fila.numeroDocumento)
+      if (!numeroDocumento || !fila.nombres || !fila.apellidos) {
+        omitidos += 1
+        continue
+      }
+
+      const existente = await Afiliado.query()
+        .where('tipoDocumento', 'CC')
+        .where('numeroDocumento', numeroDocumento)
+        .first()
+
+      if (existente) {
+        if (!scope.alcanceGlobal && existente.idCformacion !== scope.idCformacion) {
+          omitidos += 1
+          continue
+        }
+
+        existente.merge({
+          idCformacion: centro.id,
+          nombres: fila.nombres,
+          apellidos: fila.apellidos,
+          genero: fila.genero,
+          correo: fila.correo,
+          telefono: fila.telefono,
+          cargo: fila.cargo,
+          centroNombre: fila.centroNombre ?? centro.nombre,
+          estado: true,
+        })
+        await existente.save()
+        actualizados += 1
+        continue
+      }
+
+      await Afiliado.create({
+        idCformacion: centro.id,
+        tipoDocumento: 'CC',
+        numeroDocumento,
+        nombres: fila.nombres,
+        apellidos: fila.apellidos,
+        genero: fila.genero,
+        correo: fila.correo,
+        telefono: fila.telefono,
+        cargo: fila.cargo,
+        centroNombre: fila.centroNombre ?? centro.nombre,
+        estado: true,
+      })
+      creados += 1
+    }
+
+    return {
+      creados,
+      actualizados,
+      omitidos,
+      totalFilas: filas.length,
+    }
+  }
+
+  async encontrarActivoPorDocumentos(idCformacion: number, numeros: string[]) {
+    const limpios = [...new Set(numeros.map((n) => this.normalizarDocumento(n)).filter(Boolean))]
+    if (limpios.length === 0) return null
+
+    return Afiliado.query()
+      .where('idCformacion', idCformacion)
+      .where('estado', true)
+      .whereIn('numeroDocumento', limpios)
+      .first()
+  }
+
+  async encontrarActivoPorDocumento(
+    idCformacion: number,
+    tipoDocumento: string,
+    numeroDocumento: string
+  ) {
+    return Afiliado.query()
+      .where('idCformacion', idCformacion)
+      .where('estado', true)
+      .where('tipoDocumento', tipoDocumento)
+      .where('numeroDocumento', this.normalizarDocumento(numeroDocumento))
+      .first()
+  }
+
+  private async findOwned(scope: AccessScope, id: number) {
+    const query = Afiliado.query().where('id', id).preload('centro')
+    if (!scope.alcanceGlobal) {
+      query.where('idCformacion', scope.idCformacion)
+    }
+    return query.firstOrFail()
+  }
+
+  private resolveCentroFiltro(scope: AccessScope, idCformacion?: number) {
+    if (!scope.alcanceGlobal) return scope.idCformacion
+    return idCformacion
+  }
+
+  private async resolveCentroEscritura(scope: AccessScope, idCformacion?: number) {
+    const target = scope.alcanceGlobal ? idCformacion ?? scope.idCformacion : scope.idCformacion
+    const centro = await Centro.query().where('id', target).where('estado', true).firstOrFail()
+
+    if (!scope.alcanceGlobal && centro.id !== scope.idCformacion) {
+      throw new Exception('No puedes gestionar afiliados de otro centro', {
+        status: 403,
+        code: 'E_FORBIDDEN',
+      })
+    }
+
+    return centro
+  }
+
+  private async centrosVisibles(scope: AccessScope) {
+    const query = Centro.query().where('estado', true)
+    if (!scope.alcanceGlobal) {
+      query.where('id', scope.idCformacion)
+    }
+    return query
+  }
+
+  private resolverCentroFila(
+    centroNombre: string | null,
+    centros: Centro[],
+    destino: Centro,
+    scope: AccessScope
+  ) {
+    // Admin de centro: todo el Excel queda en su centro.
+    if (!scope.alcanceGlobal) return destino
+
+    if (centroNombre) {
+      const match = centros.find((centro) => this.coincideCentro(centroNombre, centro))
+      if (match) return match
+    }
+
+    return destino
+  }
+
+  private coincideCentro(nombreExcel: string, centro: Centro) {
+    const a = this.normalizarNombre(nombreExcel)
+    const b = this.normalizarNombre(centro.nombre)
+    if (!a || !b) return false
+    return a === b || a.includes(b) || b.includes(a)
+  }
+
+  private async leerExcel(filePath: string): Promise<FilaExcel[]> {
+    const workbook = new ExcelJS.Workbook()
+    const bytes = await readFile(filePath)
+    await workbook.xlsx.load(bytes as unknown as ExcelJS.Buffer)
+
+    const sheet = workbook.worksheets[0]
+    if (!sheet) {
+      throw new Exception('El archivo Excel no tiene hojas', { status: 422, code: 'E_VALIDATION' })
+    }
+
+    const headerMeta = this.encontrarEncabezado(sheet)
+    if (!headerMeta) {
+      throw new Exception(
+        'No se encontró la fila de encabezados. Se esperan columnas como CEDULA, NOMBRE y APELLIDOS.',
+        { status: 422, code: 'E_VALIDATION' }
+      )
+    }
+
+    const map = this.mapearColumnas(headerMeta.row)
+    if (map.cedula === undefined || map.nombre === undefined || map.apellidos === undefined) {
+      throw new Exception('El Excel debe incluir las columnas CEDULA, NOMBRE y APELLIDOS.', {
+        status: 422,
+        code: 'E_VALIDATION',
+      })
+    }
+
+    const filas: FilaExcel[] = []
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber <= headerMeta.number) return
+
+      const numeroDocumento = this.celdaTexto(row.getCell(map.cedula! + 1))
+      const nombres = this.celdaTexto(row.getCell(map.nombre! + 1))
+      const apellidos = this.celdaTexto(row.getCell(map.apellidos! + 1))
+      if (!numeroDocumento && !nombres && !apellidos) return
+
+      filas.push({
+        apellidos: apellidos ?? '',
+        nombres: nombres ?? '',
+        genero: map.genero !== undefined ? this.celdaTexto(row.getCell(map.genero + 1)) : null,
+        numeroDocumento: numeroDocumento ?? '',
+        correo:
+          map.correo !== undefined
+            ? this.celdaTexto(row.getCell(map.correo + 1))?.toLowerCase() ?? null
+            : null,
+        telefono: map.telefono !== undefined ? this.celdaTexto(row.getCell(map.telefono + 1)) : null,
+        centroNombre:
+          map.centro !== undefined ? this.celdaTexto(row.getCell(map.centro + 1)) : null,
+        cargo: map.cargo !== undefined ? this.celdaTexto(row.getCell(map.cargo + 1)) : null,
+      })
+    })
+
+    if (filas.length === 0) {
+      throw new Exception('El Excel no tiene filas de afiliados', {
+        status: 422,
+        code: 'E_VALIDATION',
+      })
+    }
+
+    return filas
+  }
+
+  private encontrarEncabezado(sheet: ExcelJS.Worksheet): { row: ExcelJS.Row; number: number } | null {
+    const total = sheet.rowCount || 0
+    for (let rowNumber = 1; rowNumber <= total; rowNumber += 1) {
+      const row = sheet.getRow(rowNumber)
+      const valores = row.values
+      if (!Array.isArray(valores)) continue
+      const texto = valores
+        .slice(1)
+        .map((v) => this.normalizarNombre(String(v ?? '')))
+        .join('|')
+      if (texto.includes('cedula') && texto.includes('nombre')) {
+        return { row, number: rowNumber }
+      }
+    }
+    return null
+  }
+
+  private mapearColumnas(headerRow: ExcelJS.Row) {
+    const map: {
+      apellidos?: number
+      nombre?: number
+      genero?: number
+      cedula?: number
+      correo?: number
+      telefono?: number
+      centro?: number
+      cargo?: number
+    } = {}
+
+    headerRow.eachCell((cell, colNumber) => {
+      const key = this.normalizarNombre(String(cell.value ?? ''))
+      const index = colNumber - 1
+      if (key.includes('apellido')) map.apellidos = index
+      else if (key === 'nombre' || key === 'nombres') map.nombre = index
+      else if (key.includes('genero') || key.includes('sexo')) map.genero = index
+      else if (key.includes('cedula') || key.includes('documento')) map.cedula = index
+      else if (key.includes('correo') && !map.correo) map.correo = index
+      else if (key.includes('telefono') || key.includes('celular')) map.telefono = index
+      else if (key.includes('centro')) map.centro = index
+      else if (key.includes('cargo')) map.cargo = index
+    })
+
+    return map
+  }
+
+  private celdaTexto(cell: ExcelJS.Cell) {
+    const raw = cell.value
+    if (raw === null || raw === undefined) return null
+    if (typeof raw === 'object' && raw !== null && 'text' in raw) {
+      return this.texto(String((raw as { text: string }).text))
+    }
+    if (typeof raw === 'number') return this.texto(String(Math.trunc(raw)))
+    return this.texto(String(raw))
+  }
+
+  private normalizarDocumento(valor: string) {
+    return valor.replace(/\0/g, '').replace(/\D/g, '').trim().slice(0, 20)
+  }
+
+  private normalizarNombre(valor: string) {
+    return valor
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  }
+
+  private texto(valor?: string | null) {
+    if (!valor) return null
+    const limpio = valor
+      .replace(/\0/g, ' ')
+      .replace(/[\u0001-\u001F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 160)
+    return limpio || null
+  }
+}

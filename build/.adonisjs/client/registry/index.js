@@ -120,6 +120,30 @@ const routes = {
         tokens: [[0, "api"], [0, "v1"], [0, "usuarios"], [1, "id"]],
         types: placeholder,
     },
+    'afiliados.index': {
+        methods: ["GET", "HEAD"],
+        pattern: '/api/v1/afiliados',
+        tokens: [[0, "api"], [0, "v1"], [0, "afiliados"]],
+        types: placeholder,
+    },
+    'afiliados.store': {
+        methods: ["POST"],
+        pattern: '/api/v1/afiliados',
+        tokens: [[0, "api"], [0, "v1"], [0, "afiliados"]],
+        types: placeholder,
+    },
+    'afiliados.importar': {
+        methods: ["POST"],
+        pattern: '/api/v1/afiliados/importar',
+        tokens: [[0, "api"], [0, "v1"], [0, "afiliados"], [0, "importar"]],
+        types: placeholder,
+    },
+    'afiliados.update': {
+        methods: ["PATCH"],
+        pattern: '/api/v1/afiliados/:id',
+        tokens: [[0, "api"], [0, "v1"], [0, "afiliados"], [1, "id"]],
+        types: placeholder,
+    },
     'eventos.index': {
         methods: ["GET", "HEAD"],
         pattern: '/api/v1/eventos',
@@ -154,6 +178,12 @@ const routes = {
         methods: ["GET", "HEAD"],
         pattern: '/api/v1/eventos/:id/asistencias',
         tokens: [[0, "api"], [0, "v1"], [0, "eventos"], [1, "id"], [0, "asistencias"]],
+        types: placeholder,
+    },
+    'asistencias.asociar': {
+        methods: ["POST"],
+        pattern: '/api/v1/eventos/:id/asistencias/asociar',
+        tokens: [[0, "api"], [0, "v1"], [0, "eventos"], [1, "id"], [0, "asistencias"], [0, "asociar"]],
         types: placeholder,
     },
     'asistencias.store': {

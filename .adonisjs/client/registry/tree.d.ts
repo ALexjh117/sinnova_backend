@@ -39,6 +39,12 @@ export interface ApiDefinition {
     show: typeof routes['usuarios.show']
     update: typeof routes['usuarios.update']
   }
+  afiliados: {
+    index: typeof routes['afiliados.index']
+    store: typeof routes['afiliados.store']
+    importar: typeof routes['afiliados.importar']
+    update: typeof routes['afiliados.update']
+  }
   eventos: {
     index: typeof routes['eventos.index']
     store: typeof routes['eventos.store']
@@ -48,6 +54,7 @@ export interface ApiDefinition {
   }
   asistencias: {
     index: typeof routes['asistencias.index']
+    asociar: typeof routes['asistencias.asociar']
     store: typeof routes['asistencias.store']
   }
 }

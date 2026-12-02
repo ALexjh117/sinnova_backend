@@ -24,12 +24,17 @@ export type ScannedRoutes = {
     'usuarios.store': { paramsTuple?: []; params?: {} }
     'usuarios.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'usuarios.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'afiliados.index': { paramsTuple?: []; params?: {} }
+    'afiliados.store': { paramsTuple?: []; params?: {} }
+    'afiliados.importar': { paramsTuple?: []; params?: {} }
+    'afiliados.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'eventos.index': { paramsTuple?: []; params?: {} }
     'eventos.store': { paramsTuple?: []; params?: {} }
     'eventos.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'eventos.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'eventos.estado': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'asistencias.index': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'asistencias.asociar': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'asistencias.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'certificados.index': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'certificados.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -45,6 +50,7 @@ export type ScannedRoutes = {
     'centros.index': { paramsTuple?: []; params?: {} }
     'usuarios.index': { paramsTuple?: []; params?: {} }
     'usuarios.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'afiliados.index': { paramsTuple?: []; params?: {} }
     'eventos.index': { paramsTuple?: []; params?: {} }
     'eventos.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'asistencias.index': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -60,6 +66,7 @@ export type ScannedRoutes = {
     'centros.index': { paramsTuple?: []; params?: {} }
     'usuarios.index': { paramsTuple?: []; params?: {} }
     'usuarios.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'afiliados.index': { paramsTuple?: []; params?: {} }
     'eventos.index': { paramsTuple?: []; params?: {} }
     'eventos.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'asistencias.index': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -73,7 +80,10 @@ export type ScannedRoutes = {
     'regionales.store': { paramsTuple?: []; params?: {} }
     'centros.store': { paramsTuple?: []; params?: {} }
     'usuarios.store': { paramsTuple?: []; params?: {} }
+    'afiliados.store': { paramsTuple?: []; params?: {} }
+    'afiliados.importar': { paramsTuple?: []; params?: {} }
     'eventos.store': { paramsTuple?: []; params?: {} }
+    'asistencias.asociar': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'asistencias.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'certificados.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
   }
@@ -82,6 +92,7 @@ export type ScannedRoutes = {
     'regionales.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'centros.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'usuarios.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'afiliados.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'eventos.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'eventos.estado': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'certificados.anular': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }

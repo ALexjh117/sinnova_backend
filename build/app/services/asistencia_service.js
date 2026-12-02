@@ -1,12 +1,12 @@
 import { Exception } from '@adonisjs/core/exceptions';
 import db from '@adonisjs/lucid/services/db';
-import { DateTime } from 'luxon';
 import Asistencia from '#models/asistencia';
 import Persona from '#models/persona';
 import PersonaIdentificador from '#models/persona_identificador';
-import Usuario from '#models/usuario';
 import { assertCan } from '#services/access_control';
+import AfiliadoService from '#services/afiliado_service';
 import CodigoSinUsuarioException from '#exceptions/codigo_sin_usuario_exception';
+import NoAfiliadoException from '#exceptions/no_afiliado_exception';
 import { interpretarCodigo } from '#services/codigo_parser';
 import CertificadoService from '#services/certificado_service';
 import EventoService from '#services/evento_service';
@@ -32,7 +32,7 @@ export default class AsistenciaService {
         let persona;
         try {
             persona = await db.transaction(async (trx) => {
-                const persona = await this.resolverPersona(trx, payload);
+                const persona = await this.resolverPersona(trx, evento, payload);
                 if (payload.metodo === 'codigo_barras') {
                     await this.recordar(trx, persona.id, interpretarCodigo(payload.lecturaCruda ?? '', payload.formato));
                 }
@@ -60,11 +60,16 @@ export default class AsistenciaService {
                 code: 'E_VALIDATION',
             });
         }
+        const afiliado = await this.requireAfiliado(evento.idCformacion, payload.tipoDocumento, payload.numeroDocumento, {
+            formato: lectura.formato,
+            contenido: lectura.contenido,
+            visible: lectura.visible,
+        });
         let persona;
         try {
             persona = await db.transaction(async (trx) => {
-                await this.assertCodigoLibre(trx, lectura, payload.tipoDocumento, payload.numeroDocumento);
-                const persona = await this.encontrarOCrearPorDocumento(trx, payload);
+                await this.assertCodigoLibre(trx, lectura, afiliado.tipoDocumento, afiliado.numeroDocumento);
+                const persona = await this.personaDesdeAfiliado(trx, afiliado);
                 await this.recordar(trx, persona.id, lectura);
                 await this.recordarDocumento(trx, persona);
                 return persona;
@@ -114,14 +119,10 @@ export default class AsistenciaService {
         await asistencia.load('certificado');
         return asistencia;
     }
-    async resolverPersona(trx, payload) {
+    async resolverPersona(trx, evento, payload) {
         if (payload.metodo === 'manual') {
-            return this.encontrarOCrearPorDocumento(trx, {
-                tipoDocumento: payload.tipoDocumento ?? 'CC',
-                numeroDocumento: payload.numeroDocumento,
-                nombres: payload.nombres,
-                apellidos: payload.apellidos,
-            });
+            const afiliado = await this.requireAfiliado(evento.idCformacion, payload.tipoDocumento ?? 'CC', payload.numeroDocumento);
+            return this.personaDesdeAfiliado(trx, afiliado);
         }
         const lectura = interpretarCodigo(payload.lecturaCruda ?? '', payload.formato);
         if (lectura.esIlegible || (lectura.esCedulaOpaca && lectura.numeros.length === 0)) {
@@ -130,115 +131,66 @@ export default class AsistenciaService {
                 code: 'E_VALIDATION',
             });
         }
-        const existente = await this.buscarPersona(trx, lectura);
-        if (existente)
-            return existente;
-        if (lectura.esCedulaOpaca) {
-            throw new Exception('No se pudo leer la cédula. Enfócala de nuevo, sin reflejo.', {
-                status: 422,
-                code: 'E_VALIDATION',
+        const numeros = this.numerosCandidatos(lectura);
+        if (numeros.length === 0) {
+            throw new CodigoSinUsuarioException({
+                formato: lectura.formato,
+                contenido: lectura.contenido,
+                visible: lectura.visible,
             });
         }
-        if (lectura.puedeCrearPersona && lectura.cedula) {
-            const nombres = this.nombrePersona(payload.nombres) ?? this.nombrePersona(lectura.cedula.nombres);
-            const apellidos = this.nombrePersona(payload.apellidos) ?? this.nombrePersona(lectura.cedula.apellidos);
-            if (!nombres || !apellidos) {
-                throw new Exception('No se pudo leer el nombre en el código', {
-                    status: 422,
-                    code: 'E_VALIDATION',
-                });
-            }
-            const nacimiento = lectura.cedula.fechaNacimiento
-                ? DateTime.fromISO(lectura.cedula.fechaNacimiento)
-                : null;
-            return Persona.create({
-                tipoDocumento: payload.tipoDocumento ?? 'CC',
-                numeroDocumento: lectura.cedula.numeroDocumento.replace(/\0/g, '').trim().slice(0, 20),
-                nombres,
-                apellidos,
-                sexo: lectura.cedula.sexo === 'M' || lectura.cedula.sexo === 'F' ? lectura.cedula.sexo : null,
-                fechaNacimiento: nacimiento?.isValid ? nacimiento : null,
+        const afiliado = await new AfiliadoService().encontrarActivoPorDocumentos(evento.idCformacion, numeros);
+        if (!afiliado) {
+            throw new NoAfiliadoException({
+                numeroDocumento: numeros[0] ?? null,
+                lectura: {
+                    formato: lectura.formato,
+                    contenido: lectura.contenido,
+                    visible: lectura.visible,
+                },
+            });
+        }
+        return this.personaDesdeAfiliado(trx, afiliado);
+    }
+    async requireAfiliado(idCformacion, tipoDocumento, numeroDocumento, lectura) {
+        const afiliado = await new AfiliadoService().encontrarActivoPorDocumento(idCformacion, tipoDocumento, numeroDocumento);
+        if (!afiliado) {
+            throw new NoAfiliadoException({
+                numeroDocumento,
+                lectura: lectura ?? null,
+            });
+        }
+        return afiliado;
+    }
+    async personaDesdeAfiliado(trx, afiliado) {
+        const persona = await Persona.query({ client: trx })
+            .where('tipoDocumento', afiliado.tipoDocumento)
+            .where('numeroDocumento', afiliado.numeroDocumento)
+            .first();
+        if (persona) {
+            persona.merge({
+                nombres: afiliado.nombres,
+                apellidos: afiliado.apellidos,
+                sexo: afiliado.genero === 'M' || afiliado.genero === 'F' ? afiliado.genero : persona.sexo,
                 estado: true,
-            }, { client: trx });
-        }
-        throw new CodigoSinUsuarioException({
-            formato: lectura.formato,
-            contenido: lectura.contenido,
-            visible: lectura.visible,
-        });
-    }
-    async buscarPersona(trx, lectura) {
-        if (lectura.claves.length > 0) {
-            const identificador = await PersonaIdentificador.query({ client: trx })
-                .whereIn('valor', lectura.claves)
-                .first();
-            if (identificador) {
-                const persona = await Persona.query({ client: trx }).where('id', identificador.idPersona).first();
-                if (persona)
-                    return persona;
-            }
-        }
-        return this.porNumero(trx, lectura.numeros);
-    }
-    async porNumero(trx, numeros) {
-        if (numeros.length === 0)
-            return null;
-        const personas = await Persona.query({ client: trx }).whereIn('numeroDocumento', numeros);
-        if (personas.length > 0)
-            return this.preferir(personas);
-        const usuarios = await Usuario.query({ client: trx })
-            .whereIn('numeroDocumento', numeros)
-            .where('estado', true);
-        if (usuarios.length === 0)
-            return null;
-        return this.personaDesdeUsuario(trx, this.preferir(usuarios));
-    }
-    preferir(filas) {
-        return filas.find((fila) => fila.tipoDocumento === 'CC') ?? filas[0];
-    }
-    async personaDesdeUsuario(trx, usuario) {
-        const persona = await Persona.query({ client: trx })
-            .where('tipoDocumento', usuario.tipoDocumento)
-            .where('numeroDocumento', usuario.numeroDocumento)
-            .first();
-        if (persona)
-            return persona;
-        return Persona.create({
-            tipoDocumento: usuario.tipoDocumento,
-            numeroDocumento: usuario.numeroDocumento,
-            nombres: usuario.nombres,
-            apellidos: usuario.apellidos,
-            estado: true,
-        }, { client: trx });
-    }
-    async encontrarOCrearPorDocumento(trx, payload) {
-        const numeroDocumento = payload.numeroDocumento.replace(/\0/g, '').trim().slice(0, 20);
-        const persona = await Persona.query({ client: trx })
-            .where('tipoDocumento', payload.tipoDocumento)
-            .where('numeroDocumento', numeroDocumento)
-            .first();
-        if (persona)
-            return persona;
-        const usuario = await Usuario.query({ client: trx })
-            .where('tipoDocumento', payload.tipoDocumento)
-            .where('numeroDocumento', numeroDocumento)
-            .where('estado', true)
-            .first();
-        const nombres = this.texto(payload.nombres) ?? usuario?.nombres;
-        const apellidos = this.texto(payload.apellidos) ?? usuario?.apellidos;
-        if (!nombres || !apellidos) {
-            throw new Exception('Indica los nombres y apellidos para asociar este código.', {
-                status: 422,
-                code: 'E_VALIDATION',
             });
+            await persona.useTransaction(trx).save();
+            return persona;
         }
         return Persona.create({
-            tipoDocumento: payload.tipoDocumento,
-            numeroDocumento,
-            nombres,
-            apellidos,
+            tipoDocumento: afiliado.tipoDocumento,
+            numeroDocumento: afiliado.numeroDocumento,
+            nombres: afiliado.nombres,
+            apellidos: afiliado.apellidos,
+            sexo: afiliado.genero === 'M' || afiliado.genero === 'F' ? afiliado.genero : null,
             estado: true,
         }, { client: trx });
+    }
+    numerosCandidatos(lectura) {
+        const desdeCedula = lectura.cedula?.numeroDocumento
+            ? [lectura.cedula.numeroDocumento.replace(/\D/g, '')]
+            : [];
+        return [...new Set([...lectura.numeros.map((n) => n.replace(/\D/g, '')), ...desdeCedula].filter(Boolean))];
     }
     async assertCodigoLibre(trx, lectura, tipoDocumento, numeroDocumento) {
         if (!lectura.clavePrincipal)
@@ -277,24 +229,6 @@ export default class AsistenciaService {
                 throw error;
             }
         }
-    }
-    nombrePersona(valor) {
-        const limpio = this.texto(valor);
-        if (!limpio || !/^[A-Za-zÁÉÍÓÚÑáéíóúñ ]+$/.test(limpio))
-            return null;
-        const palabras = limpio.split(' ').filter((parte) => parte.length >= 2);
-        return palabras.length > 0 ? palabras.join(' ') : null;
-    }
-    texto(valor) {
-        if (!valor)
-            return null;
-        const limpio = valor
-            .replace(/\0/g, ' ')
-            .replace(/[\u0001-\u001F]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 120);
-        return limpio || null;
     }
     async recordarDocumento(trx, persona) {
         await this.recordar(trx, persona.id, {
