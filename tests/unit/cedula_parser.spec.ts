@@ -152,4 +152,11 @@ WALTEROS<<LAURA<<<<<<<<<<<`
     assert.equal(cedula?.numeroDocumento, '1065574383')
     assert.equal(cedula?.sexo, 'M')
   })
+
+  test('acepta serial reconstruido por OCR parcial', ({ assert }) => {
+    const raw = 'P-0000-0000-M-1065574383-20050519'
+    const cedula = parseLecturaCedula(raw)
+    assert.equal(cedula?.numeroDocumento, '1065574383')
+    assert.equal(cedula?.sexo, 'M')
+  })
 })

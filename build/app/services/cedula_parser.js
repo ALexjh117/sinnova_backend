@@ -198,17 +198,17 @@ export function pareceSerialReverso(raw) {
 }
 function parseSerialReverso(raw) {
     const compact = compactSerialReverso(raw);
-    const estricto = compact.match(/^[PAR]-?\d{4,12}-?\d{4,12}-?([MF])-?(\d{6,12})-?((?:19|20)\d{6})$/);
+    const estricto = compact.match(/^[PAR]-?\d{1,12}-?\d{1,12}-?([MF])-?(\d{6,12})-?((?:19|20)\d{6})$/);
     if (estricto) {
         const numero = documentoLimpio(estricto[2]);
         if (!numero)
             return null;
         return identidad(numero, null, null, estricto[1], null);
     }
-    if (!/^[PAR]/.test(compact) && !/\d{4,}[PAR]/.test(compact))
-        return null;
     const suelto = compact.match(/([MF])-?(\d{6,12})-?((?:19|20)\d{6})/);
     if (!suelto)
+        return null;
+    if (!/[PAR]/.test(compact) && compact.length < 18)
         return null;
     const numero = documentoLimpio(suelto[2]);
     if (!numero)
