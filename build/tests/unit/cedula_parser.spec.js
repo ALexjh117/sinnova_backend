@@ -107,5 +107,24 @@ WALTEROS<<LAURA<<<<<<<<<<<`;
         assert.equal(cedula?.nombres, 'LAURA');
         assert.equal(cedula?.apellidos, 'WALTEROS');
     });
+    test('lee la línea impresa bajo el PDF417 de la cédula amarilla', ({ assert }) => {
+        const raw = 'P-1200100-37137222-M-1065574383-20050519';
+        const cedula = parseLecturaCedula(raw);
+        assert.equal(cedula?.numeroDocumento, '1065574383');
+        assert.equal(cedula?.sexo, 'M');
+        assert.isNull(cedula?.nombres);
+        assert.isNull(cedula?.fechaNacimiento);
+        const lectura = interpretarCodigo(raw, 'OCR');
+        assert.equal(lectura.formato, 'SERIAL_REVERSO');
+        assert.include(lectura.numeros, '1065574383');
+        assert.include(lectura.claves, 'DOC:1065574383');
+        assert.isFalse(lectura.esIlegible);
+    });
+    test('tolera OCR imperfecto de la línea P-/A-/R- del reverso', ({ assert }) => {
+        const raw = 'P 1200100 37137222 M 1065574383 20050519';
+        const cedula = parseLecturaCedula(raw);
+        assert.equal(cedula?.numeroDocumento, '1065574383');
+        assert.equal(cedula?.sexo, 'M');
+    });
 });
 //# sourceMappingURL=cedula_parser.spec.js.map

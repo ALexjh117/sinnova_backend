@@ -239,6 +239,47 @@ function parsePdf417PorNulos(raw: string): ParsedCedula | null {
 }
 
 /**
+ * Línea impresa bajo el PDF417 de la cédula amarilla, p. ej.:
+ * P-1200100-37137222-M-1065574383-20050519
+ * P/A/R = emisión, luego códigos de producción, sexo, NUIP y fecha de lote.
+ * La fecha final NO es la de nacimiento; solo usamos sexo y documento.
+ */
+function compactSerialReverso(raw: string) {
+  return raw
+    .toUpperCase()
+    .replace(/[–—]/g, '-')
+    .replace(/[^A-Z0-9-]/g, '')
+}
+
+export function pareceSerialReverso(raw: string) {
+  const compact = compactSerialReverso(raw)
+  return (
+    /^[PAR]-?\d/.test(compact) &&
+    /[MF]-?\d{6,12}-?(?:19|20)\d{6}/.test(compact)
+  )
+}
+
+function parseSerialReverso(raw: string): ParsedCedula | null {
+  const compact = compactSerialReverso(raw)
+  const estricto = compact.match(
+    /^[PAR]-?\d{4,12}-?\d{4,12}-?([MF])-?(\d{6,12})-?((?:19|20)\d{6})$/
+  )
+  if (estricto) {
+    const numero = documentoLimpio(estricto[2])
+    if (!numero) return null
+    return identidad(numero, null, null, estricto[1], null)
+  }
+
+  // OCR con basura alrededor: …M-1065574383-20050519…
+  if (!/^[PAR]/.test(compact) && !/\d{4,}[PAR]/.test(compact)) return null
+  const suelto = compact.match(/([MF])-?(\d{6,12})-?((?:19|20)\d{6})/)
+  if (!suelto) return null
+  const numero = documentoLimpio(suelto[2])
+  if (!numero) return null
+  return identidad(numero, null, null, suelto[1], null)
+}
+
+/**
  * Tres líneas del reverso de la cédula nueva (TD1).
  * Línea 1: número del documento tras COL.
  * Línea 2: fecha, sexo y NUIP opcional tras COL (el que suele usarse en Colombia).
@@ -304,7 +345,8 @@ export function numerosMrz(raw: string) {
 
 /**
  * Lee el reverso de la cédula. Acepta el PDF417 de la cédula vieja, las tres
- * líneas de la cédula nueva, el número solo y un texto con apellidos y nombres.
+ * líneas de la cédula nueva, la línea P-/A-/R- bajo el PDF417, el número solo
+ * y un texto con apellidos y nombres.
  */
 export function parseLecturaCedula(raw: string): ParsedCedula | null {
   const text = raw.trim()
@@ -312,6 +354,7 @@ export function parseLecturaCedula(raw: string): ParsedCedula | null {
 
   if (text.includes('PubDSK_')) return parsePdf417(text)
   if (pareceMrz(text)) return parseMrz(text)
+  if (pareceSerialReverso(text)) return parseSerialReverso(text)
   if (!esTextoPlano(text)) return null
 
   if (DOCUMENT.test(text)) return identidad(text, null, null)

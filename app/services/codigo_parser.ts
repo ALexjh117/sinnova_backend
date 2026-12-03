@@ -1,4 +1,10 @@
-import { numerosMrz, pareceMrz, parseLecturaCedula, type ParsedCedula } from '#services/cedula_parser'
+import {
+  numerosMrz,
+  pareceMrz,
+  pareceSerialReverso,
+  parseLecturaCedula,
+  type ParsedCedula,
+} from '#services/cedula_parser'
 
 export type LecturaCodigo = {
   formato: string
@@ -42,6 +48,7 @@ export function canonFormato(formato: string | null | undefined, contenido: stri
   if (clave && ALIAS[clave]) return ALIAS[clave]
   if (contenido.includes('PubDSK_')) return 'PDF417'
   if (pareceMrz(contenido)) return 'MRZ'
+  if (pareceSerialReverso(contenido)) return 'SERIAL_REVERSO'
   if (clave) return clave.slice(0, 40)
   return 'DESCONOCIDO'
 }
@@ -121,7 +128,11 @@ function clavesDeUrl(valor: string, claves: Set<string>) {
 }
 
 function visibleDe(raw: string, cedula: ParsedCedula | null, identidad: boolean) {
-  if (identidad && cedula?.numeroDocumento && (raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw))) {
+  if (
+    identidad &&
+    cedula?.numeroDocumento &&
+    (raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw) || pareceSerialReverso(raw))
+  ) {
     return cedula.numeroDocumento
   }
 
@@ -144,11 +155,16 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
   const raw = sinSufijoLector(entrada)
   const contenido = raw.replace(/\0/g, '').trim().slice(0, 2000)
   const cedula = parseLecturaCedula(raw)
-  const identidad = raw.includes('PubDSK_') || pareceMrz(raw) || Boolean(cedula?.nombres && cedula?.apellidos)
+  const serial = pareceSerialReverso(raw)
+  const identidad =
+    raw.includes('PubDSK_') ||
+    pareceMrz(raw) ||
+    serial ||
+    Boolean(cedula?.nombres && cedula?.apellidos)
   const plano = numeroPlano(raw)
   const numeros = new Set<string>()
 
-  if (identidad && cedula?.numeroDocumento) numeros.add(cedula.numeroDocumento)
+  if ((identidad || serial) && cedula?.numeroDocumento) numeros.add(cedula.numeroDocumento)
   if (pareceMrz(raw)) {
     for (const numero of numerosMrz(raw)) numeros.add(numero)
   }
@@ -160,7 +176,7 @@ export function interpretarCodigo(entrada: string, formato?: string | null): Lec
 
   const claves = new Set<string>()
   const basura = pareceBasura(raw)
-  const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw) || basura
+  const binario = raw.includes('PubDSK_') || raw.includes('\0') || pareceMrz(raw) || serial || basura
   const normalizado = normalizar(contenido)
 
   if (!binario && normalizado) {
